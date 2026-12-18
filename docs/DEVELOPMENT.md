@@ -1,0 +1,119 @@
+# Development notes
+
+## Local Melodee stack
+
+The player was developed and verified against the local Melodee development installation in `/home/steven/src/melodee-project/melodee`.
+
+- Origin: `https://melodee.localhost:8443`
+- API contract: `1.13.0`
+- Auth UI: `https://melodee.localhost:8443/auth/login`
+- Approval page: `https://melodee.localhost:8443/auth/device`
+- Mailpit: <http://127.0.0.1:8025>
+- Development CA: `/home/steven/src/melodee-project/melodee/dev/secrets/ca/dev-ca.crt`
+
+The running API and Auth UI containers were rebuilt from the current checkout with `./scripts/dev rebuild api` and `./scripts/dev rebuild auth-ui` so the API matches the pinned contract and the Auth UI knows all device-grant scopes.
+
+`compose.dev.yaml` in the Melodee checkout was changed only in its environment block so the API accepts the app's public client ID:
+
+```yaml
+MELODEE_DEVICE_CLIENT_IDS: melodee-cli,meloamp,melodee-android,melodee-player,melojam
+```
+
+This is an operator allowlist setting, not an API source change. A production server must allowlist `melojam` in the same way.
+
+### Test account
+
+A dedicated non-admin listener is used for development so the operator's listening state is never touched:
+
+- Display name: **Player Test**
+- Email: `player-test@melodee.localhost`
+- Sign-in: magic link, delivered to Mailpit
+- Custom avatar: `assets/player-test-avatar.png`
+- Account public ID: `11111111-2222-4333-8444-555555555555`
+
+The account and its verified email contact were created directly in the local development database (the same mechanism the Melodee developer scripts use for disposable accounts), not through production APIs. Its device grants request only the five listener scopes used by the app. A temporary `admin_accounts` capability was granted only long enough to upload the avatar through the supported admin endpoint and was revoked immediately afterwards.
+
+The development stack also contains disposable test data created during verification:
+
+- Static playlists `Late Night Test` and `Marathon Test · 500`.
+- Smart playlist `Dynamic Test · Favorites` — title-ascending, cap 100, one favorite result.
+- Smart playlist `Smart Test · Many` — title-ascending, cap 25, 25 results with further matches beyond the cap.
+- Legacy smart playlist `Legacy Test · Active` — no result policy, one favorite result.
+- Favorite tracks and listening events.
+
+They belong to the test account. Dynamic fixtures are safe to deactivate, reactivate and delete; they do not touch the operator's library.
+
+## Brand assets
+
+- `assets/logo/melojam-logo.svg` — editable vector source.
+- `assets/logo/melojam-logo.png` — 1024px transparent render.
+- `public/logo.png` — 256px transparent render used by the in-app brand mark (sidebar, connect screen, splash and idle player).
+- `src-tauri/icons/tray-icon.png` — 64px tray icon.
+- `icon-source.png` and the platform icon set under `src-tauri/icons/` still generate the window/taskbar application icon.
+
+## Local build environment on this host
+
+The host is Fedora 45. The usual Tauri development packages (`webkit2gtk4.1-devel`, `alsa-lib-devel`, `libsecret-devel`, `libsoup3-devel`, `javascriptcoregtk4.1-devel`) plus the tray dependency (`libappindicator-gtk3-devel`) were not installed, and root package installation was unavailable to the development session.
+
+To keep the build reproducible without changing the system, the development headers were downloaded with `dnf download --resolve` and extracted with `rpm2cpio`/`cpio` into:
+
+```text
+/home/steven/.local/share/melodee-player-deps/
+  sysroot/    extracted RPM contents, including appindicator3-0.1 and dbusmenu-glib-0.4 pkg-config metadata for tray bundling
+  pkgconfig/  prefix-corrected .pc files for webkit2gtk-4.1, javascriptcoregtk-4.1, libsoup-3.0, libsecret-1 and alsa
+```
+
+Builds on this host use:
+
+```sh
+export PKG_CONFIG_PATH="/home/steven/.local/share/melodee-player-deps/pkgconfig:/home/steven/.local/share/melodee-player-deps/sysroot/usr/lib64/pkgconfig"
+cargo build --manifest-path src-tauri/Cargo.toml
+```
+
+The binary links against the distribution's runtime libraries, which were already installed. This workaround is specific to this machine. On a normal development machine, install the platform prerequisites listed in the README and use the standard commands without the override.
+
+The `tauri` and `test:rust` package scripts use `scripts/tauri.mjs` and `scripts/cargo.mjs`; both prepend the local dependency tree to `PKG_CONFIG_PATH` when it exists. That is why the documented `pnpm tauri dev`, `pnpm tauri build` and `pnpm test:rust` commands work in this environment without exporting the variable by hand. Direct Cargo commands still need the export above.
+
+## Driving the app for verification
+
+The Linux host has `WebKitWebDriver` and the Tauri WebDriver bridge was installed with:
+
+```sh
+cargo install tauri-driver --locked
+```
+
+The dev loop used for manual and scripted validation was:
+
+```sh
+pnpm dev                                   # port 1420
+tauri-driver --port 4477 --native-port 4478
+```
+
+A WebDriver session with `"tauri:options": {"application": ".../src-tauri/target/debug/melojam"}` then launches the debug binary, which loads the Vite dev server. Element clicks that did not trigger in WebKit through the WebDriver click endpoint were dispatched with `element.click()` from `execute/sync`; text entry and screenshots used the standard endpoints.
+
+Device approval during automated checks was done with Melodee's public HTTP flow: request a magic link for the test account, read it from Mailpit, confirm it with no browser headers to obtain an interactive session, then approve the player's pending user code. The actual browser path was also opened by the app via the system browser; the approval page is served by the same Auth UI at `/auth/device`.
+
+## API notes discovered during implementation
+
+- Device-grant credentials can read `/api/v1/auth/principal` but are refused by `/api/v1/profile`, `/api/v1/auth/preferences` and other interactive-only routes. The app therefore uses `/auth/principal` for display name and avatar revision and the native listener endpoints for everything else.
+- The artwork and avatar endpoints accept the device credential. Playlist artwork is owner-authorized when the playlist is private.
+- A playlist entry occurrence can have missing representative artist metadata when the same track is repeated; the playlist UI fills those fields from a sibling occurrence of the same track and playback refreshes them from the track detail.
+- Playlist summary `entryCount` is the stored entry count and is always `0` for a dynamic definition. The client resolves dynamic counts with a short-lived evaluation session: active policy-backed definitions create, read and cancel a session; legacy definitions page the detail `evaluated` field up to ten 100-item pages. Count jobs are serialized and cached.
+- Dynamic detail creates an evaluation, reads the ordered snapshot for titles, durations, availability and artist/release names, and cancels the session. It falls back to ordered evaluation pages when snapshot export is unavailable. Legacy definitions use the legacy detail evaluation in title order.
+- Personal dynamic creation uses `POST /api/v1/playlists/definitions` and requires an `Idempotency-Key` header. The Tauri API proxy forwards a generated key for that request and for evaluation starts. Updates, metadata, active-state changes and deletion use the revisioned playlist routes. Inactive owned definitions are listed through `/api/v1/playlists/definitions?view=mine&state=inactive` so they can be reactivated.
+- Static playlist detail returns the complete entry list, which is fine for the 500-song target. Dynamic detail's empty `entries` array is not an empty playlist; its order and membership come from the evaluation policy.
+- Favorite (like), dislike, rating and pin are independent account facts in the Native API. The app surfaces like/dislike for tracks, releases and artists and rating for tracks and releases; it intentionally does not expose artist ratings or pins. Clearing a rating never clears a favorite or dislike.
+- Rating, dislike and listener-state reads and writes use the device credential's `listener.write` and `listener.read` scopes. Track rows fetch `/api/v1/tracks/{id}/listener-state` lazily when their actions menu opens or when the track is shown in Now Playing; release and artist details receive the same state in their detail payloads.
+- The action menu asks the owning catalog row to drop `content-visibility` while it is open (via a transient `data-menu-open` attribute). Without that, the absolutely positioned popover is painted behind neighbouring rows and heroes. The popover also flips above the trigger when there is less than 340 CSS pixels below it.
+- Device credentials are valid for 30 days and are not refreshable. The app does not call `/auth/refresh`.
+- Streaming a track updates Melodee's now-playing presence. Prefetching the next track can therefore make it appear ahead of time on server-side presence surfaces; the player uses its own queue state as the source of truth.
+
+## Where local state lives
+
+The Tauri app stores state under the platform application data directory (on Linux normally below `~/.local/share/dev.melojam.player/`):
+
+- `melojam.sqlite3` – server profile reference, queue snapshot, per-account play outbox, scoped cache/account identifiers.
+- `playback-cache/audio/` – downloaded tracks, pruned to 2 GiB.
+- `artwork-cache/<account-hash>/` – resized artwork and avatars, also clearable from Settings.
+
+Credentials are not in these files. The bearer token is in the OS credential store under service `dev.melojam.player`.

@@ -1,0 +1,1022 @@
+use std::fs;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use reqwest::{Client, Method, StatusCode};
+use serde_json::{json, Value};
+use url::Url;
+
+use crate::models::{
+    AccountSummary, DeviceCodeRequest, DeviceCodeResponse, DevicePollResult, DevicePrompt,
+    DeviceTokenResponse, ServerConfig, ServerProbe, SessionInfo,
+};
+use crate::store::{Store, OUTBOX_MAX_ATTEMPTS};
+
+pub const REQUIRED_SCOPES: [&str; 5] = [
+    "catalog.read",
+    "catalog.favorite.write",
+    "playback.report",
+    "listener.read",
+    "listener.write",
+];
+
+const KEYRING_SERVICE: &str = "dev.melojam.player";
+const CONFIG_KEY: &str = "server.config";
+const SCOPES_KEY: &str = "server.scopes";
+const USER_AGENT: &str = concat!("MeloJam/", env!("CARGO_PKG_VERSION"));
+
+#[derive(Clone)]
+pub struct ActiveSession {
+    pub config: ServerConfig,
+    pub base_url: String,
+    pub token: String,
+    pub scopes: Vec<String>,
+    pub account: AccountSummary,
+    pub http: Client,
+}
+
+impl ActiveSession {
+    pub fn info(&self) -> SessionInfo {
+        SessionInfo {
+            server_url: self.base_url.clone(),
+            client_id: self.config.client_id.clone(),
+            scopes: self.scopes.clone(),
+            account: self.account.clone(),
+        }
+    }
+
+    fn api_url(&self, path: &str) -> String {
+        format!("{}{}", self.base_url, path)
+    }
+}
+
+#[derive(Clone)]
+struct PendingDevice {
+    config: ServerConfig,
+    base_url: String,
+    http: Client,
+    device_code: String,
+    client_id: String,
+    scopes: Vec<String>,
+    started_at: Instant,
+    expires_in: i64,
+}
+
+pub struct SessionStore {
+    store: Arc<Store>,
+    active: std::sync::RwLock<Option<ActiveSession>>,
+    pending: Mutex<Option<PendingDevice>>,
+    outbox_flush_lock: tokio::sync::Mutex<()>,
+}
+
+impl SessionStore {
+    pub fn new(store: Arc<Store>) -> Self {
+        Self {
+            store,
+            active: std::sync::RwLock::new(None),
+            pending: Mutex::new(None),
+            outbox_flush_lock: tokio::sync::Mutex::new(()),
+        }
+    }
+
+    pub fn active(&self) -> Option<ActiveSession> {
+        self.active.read().expect("session lock poisoned").clone()
+    }
+
+    pub fn info(&self) -> Option<SessionInfo> {
+        self.active().map(|session| session.info())
+    }
+
+    pub fn last_config(&self) -> Option<ServerConfig> {
+        self.store
+            .get_setting(CONFIG_KEY)
+            .ok()
+            .flatten()
+            .and_then(|raw| serde_json::from_str::<ServerConfig>(&raw).ok())
+    }
+
+    pub async fn start_device(&self, config: ServerConfig) -> Result<DevicePrompt, String> {
+        let config = normalize_config(config)?;
+        let base_url = normalized_base(&config.server_url)?;
+        let http = build_http_client(&config)?;
+        let request = DeviceCodeRequest {
+            client_id: config.client_id.clone(),
+            scopes: REQUIRED_SCOPES
+                .iter()
+                .map(|scope| (*scope).to_owned())
+                .collect(),
+        };
+        let response = http
+            .post(format!("{base_url}/api/v1/auth/device/code"))
+            .json(&request)
+            .send()
+            .await
+            .map_err(|error| format!("could not reach the Melodee server: {error}"))?;
+        let status = response.status();
+        let body: Value = response.json().await.unwrap_or(Value::Null);
+        if !status.is_success() {
+            return Err(extract_error_message(&body, status));
+        }
+        let prompt = serde_json::from_value::<DeviceCodeResponse>(body)
+            .map_err(|error| format!("unexpected device response: {error}"))?;
+        let client_id = config.client_id.clone();
+
+        let pending = PendingDevice {
+            config,
+            base_url,
+            http,
+            device_code: prompt.device_code.clone(),
+            client_id,
+            scopes: REQUIRED_SCOPES
+                .iter()
+                .map(|scope| (*scope).to_owned())
+                .collect(),
+            started_at: Instant::now(),
+            expires_in: prompt.expires_in,
+        };
+        *self.pending.lock().expect("pending auth lock poisoned") = Some(pending);
+
+        Ok(DevicePrompt {
+            user_code: prompt.user_code,
+            verification_uri: prompt.verification_uri,
+            expires_in: prompt.expires_in,
+            interval: prompt.interval.max(1),
+        })
+    }
+
+    pub fn cancel_device(&self) {
+        *self.pending.lock().expect("pending auth lock poisoned") = None;
+    }
+
+    pub async fn poll_device(&self) -> Result<DevicePollResult, String> {
+        let pending = {
+            let mut guard = self.pending.lock().expect("pending auth lock poisoned");
+            let Some(pending) = guard.clone() else {
+                return Ok(DevicePollResult {
+                    status: "error".to_owned(),
+                    session: None,
+                    message: Some("No sign-in is currently waiting for approval.".to_owned()),
+                    warning: None,
+                });
+            };
+            if pending.started_at.elapsed().as_secs() as i64 > pending.expires_in + 5 {
+                *guard = None;
+                return Ok(DevicePollResult {
+                    status: "expired".to_owned(),
+                    session: None,
+                    message: Some("The sign-in code expired. Start again.".to_owned()),
+                    warning: None,
+                });
+            }
+            pending
+        };
+
+        let body = json!({
+            "clientId": pending.client_id,
+            "deviceCode": pending.device_code,
+        });
+        let response = pending
+            .http
+            .post(format!("{}/api/v1/auth/device/token", pending.base_url))
+            .json(&body)
+            .send()
+            .await
+            .map_err(|error| format!("could not reach the Melodee server: {error}"))?;
+        let status = response.status();
+        let body: Value = response.json().await.unwrap_or(Value::Null);
+        if status.is_success() {
+            let token = serde_json::from_value::<DeviceTokenResponse>(body)
+                .map_err(|error| format!("unexpected token response: {error}"))?;
+            let scopes = if token.scopes.is_empty() {
+                pending.scopes.clone()
+            } else {
+                token.scopes.clone()
+            };
+            let account =
+                fetch_account(&pending.http, &pending.base_url, &token.access_token).await?;
+            let session = ActiveSession {
+                config: pending.config.clone(),
+                base_url: pending.base_url.clone(),
+                token: token.access_token,
+                scopes,
+                account: account.clone(),
+                http: pending.http.clone(),
+            };
+
+            let store = self.store.clone();
+            let session_for_persist = session.clone();
+            let persisted =
+                tokio::task::spawn_blocking(move || persist_session(&store, &session_for_persist))
+                    .await
+                    .map_err(|error| format!("Background task failed: {error}"))?;
+            let warning = persisted.err().map(|error| {
+                format!(
+                    "Signed in for this session, but it could not be saved and will not persist after restart: {error}"
+                )
+            });
+
+            *self.active.write().expect("session lock poisoned") = Some(session);
+            *self.pending.lock().expect("pending auth lock poisoned") = None;
+            let summary = serde_json::to_string(&account).unwrap_or_default();
+            let summary_store = self.store.clone();
+            let _ = tokio::task::spawn_blocking(move || {
+                summary_store.set_setting("account.summary", &summary)
+            })
+            .await;
+
+            return Ok(DevicePollResult {
+                status: "authorized".to_owned(),
+                session: Some(self.info().expect("session was just stored")),
+                message: Some(format!("Signed in as {}.", account.display_name)),
+                warning,
+            });
+        }
+
+        let code = body
+            .get("error")
+            .and_then(|error| error.get("code"))
+            .and_then(Value::as_str)
+            .unwrap_or("authorization_pending")
+            .to_owned();
+        let message = body
+            .get("error")
+            .and_then(|error| error.get("message"))
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+
+        match code.as_str() {
+            "authorization_pending" => Ok(DevicePollResult {
+                status: "pending".to_owned(),
+                session: None,
+                message,
+                warning: None,
+            }),
+            "slow_down" => Ok(DevicePollResult {
+                status: "slow_down".to_owned(),
+                session: None,
+                message,
+                warning: None,
+            }),
+            "access_denied" => {
+                *self.pending.lock().expect("pending auth lock poisoned") = None;
+                Ok(DevicePollResult {
+                    status: "denied".to_owned(),
+                    session: None,
+                    message: Some("The sign-in request was denied in the browser.".to_owned()),
+                    warning: None,
+                })
+            }
+            "expired_token" => {
+                *self.pending.lock().expect("pending auth lock poisoned") = None;
+                Ok(DevicePollResult {
+                    status: "expired".to_owned(),
+                    session: None,
+                    message: Some("The sign-in code expired. Start again.".to_owned()),
+                    warning: None,
+                })
+            }
+            "invalid_client" => Ok(DevicePollResult {
+                status: "error".to_owned(),
+                session: None,
+                message: Some(message.unwrap_or_else(|| {
+                    "This app is not registered on the server for device sign-in.".to_owned()
+                })),
+                warning: None,
+            }),
+            _ => Ok(DevicePollResult {
+                status: "error".to_owned(),
+                session: None,
+                message: message.or(Some(code)),
+                warning: None,
+            }),
+        }
+    }
+
+    pub async fn restore(&self) -> Result<Option<SessionInfo>, String> {
+        if let Some(session) = self.active() {
+            // Re-read the identity so a custom avatar or display-name change made
+            // in the browser appears after a frontend reload. A temporary network
+            // failure keeps the existing session; a rejected credential clears it.
+            match fetch_account(&session.http, &session.base_url, &session.token).await {
+                Ok(account) => {
+                    let mut updated = session.clone();
+                    updated.account = account;
+                    *self.active.write().expect("session lock poisoned") = Some(updated.clone());
+                    let store = self.store.clone();
+                    let summary = serde_json::to_string(&updated.account).unwrap_or_default();
+                    let _ = tokio::task::spawn_blocking(move || {
+                        store.set_setting("account.summary", &summary)
+                    })
+                    .await;
+                    return Ok(Some(updated.info()));
+                }
+                Err(error) if error.contains("HTTP 401") => {
+                    let base = session.base_url.clone();
+                    let _ = tokio::task::spawn_blocking(move || {
+                        let _ = delete_token(&base);
+                    })
+                    .await;
+                    *self.active.write().expect("session lock poisoned") = None;
+                    return Ok(None);
+                }
+                Err(_) => return Ok(Some(session.info())),
+            }
+        }
+        let Some(config) = self.last_config() else {
+            return Ok(None);
+        };
+        let token = {
+            let base = config.server_url.clone();
+            tokio::task::spawn_blocking(move || load_token(&base))
+                .await
+                .map_err(|error| format!("Background task failed: {error}"))??
+        };
+        let Some(token) = token else {
+            return Ok(None);
+        };
+        let config = normalize_config(config)?;
+        let base_url = normalized_base(&config.server_url)?;
+        let http = build_http_client(&config)?;
+        let account = match fetch_account(&http, &base_url, &token).await {
+            Ok(account) => account,
+            Err(error) if error.contains("401") => {
+                let base = base_url.clone();
+                let _ = tokio::task::spawn_blocking(move || {
+                    let _ = delete_token(&base);
+                })
+                .await;
+                return Ok(None);
+            }
+            Err(error) => return Err(error),
+        };
+        let scopes = self
+            .store
+            .get_setting(SCOPES_KEY)
+            .map_err(|error| format!("Could not read saved scopes: {error}"))?
+            .and_then(|raw| serde_json::from_str::<Vec<String>>(&raw).ok())
+            .unwrap_or_else(|| {
+                REQUIRED_SCOPES
+                    .iter()
+                    .map(|scope| (*scope).to_owned())
+                    .collect()
+            });
+        let session = ActiveSession {
+            config,
+            base_url,
+            token,
+            scopes,
+            account,
+            http,
+        };
+        *self.active.write().expect("session lock poisoned") = Some(session);
+        Ok(self.info())
+    }
+
+    pub async fn logout(&self) -> Result<(), String> {
+        let active = { self.active.write().expect("session lock poisoned").take() };
+        if let Some(session) = active {
+            let http = session.http.clone();
+            let url = session.api_url("/api/v1/auth/automation-tokens/self");
+            let token = session.token.clone();
+            let _ = http
+                .delete(url)
+                .bearer_auth(token)
+                .timeout(Duration::from_secs(8))
+                .send()
+                .await;
+            let base = session.base_url.clone();
+            let _ = tokio::task::spawn_blocking(move || {
+                let _ = delete_token(&base);
+            })
+            .await;
+        }
+        let store = self.store.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            let _ = store.remove_setting(SCOPES_KEY);
+            let _ = store.remove_setting("account.summary");
+        })
+        .await;
+        Ok(())
+    }
+
+    /// Authenticated JSON request used by commands that expose the native API to the UI.
+    pub async fn api_request(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<Value>,
+        idempotency_key: Option<&str>,
+    ) -> Result<crate::models::ApiResponse, String> {
+        let session = self
+            .active()
+            .ok_or_else(|| "Sign in to your Melodee server first.".to_owned())?;
+        validate_api_path(method, path)?;
+        let method = Method::from_bytes(method.to_uppercase().as_bytes())
+            .map_err(|_| "Unsupported HTTP method.".to_owned())?;
+        let url = session.api_url(path);
+        let mut request = session
+            .http
+            .request(method.clone(), url)
+            .bearer_auth(&session.token);
+        if let Some(body) = body {
+            request = request.json(&body);
+        }
+        if let Some(key) = idempotency_key.filter(|key| !key.is_empty()) {
+            request = request.header("Idempotency-Key", key);
+        }
+        let response = request
+            .timeout(Duration::from_secs(45))
+            .send()
+            .await
+            .map_err(|error| format!("Melodee request failed: {error}"))?;
+        let status = response.status();
+        let text = response.text().await.unwrap_or_default();
+        let data = if text.trim().is_empty() {
+            Value::Null
+        } else {
+            serde_json::from_str::<Value>(&text).unwrap_or_else(|_| json!({ "raw": text }))
+        };
+        if status == StatusCode::UNAUTHORIZED {
+            return Err("Your Melodee sign-in has expired. Sign in again.".to_owned());
+        }
+        Ok(crate::models::ApiResponse {
+            status: status.as_u16(),
+            data,
+        })
+    }
+
+    pub async fn fetch_artwork(
+        &self,
+        kind: &str,
+        id: &str,
+    ) -> Result<(Option<String>, Vec<u8>), String> {
+        let session = self
+            .active()
+            .ok_or_else(|| "Sign in to your Melodee server first.".to_owned())?;
+        let path = format!("/api/v1/artworks/{kind}/{id}");
+        validate_api_path("GET", &path)?;
+        let response = session
+            .http
+            .get(session.api_url(&path))
+            .bearer_auth(&session.token)
+            .timeout(Duration::from_secs(30))
+            .send()
+            .await
+            .map_err(|error| format!("Could not load artwork: {error}"))?;
+        let status = response.status();
+        let content_type = response
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_owned);
+        if !status.is_success() {
+            return Err(format!(
+                "Artwork request failed with HTTP {}.",
+                status.as_u16()
+            ));
+        }
+        let bytes = response
+            .bytes()
+            .await
+            .map_err(|error| format!("Could not read artwork: {error}"))?;
+        if bytes.len() > 32 * 1024 * 1024 {
+            return Err("Artwork response was unexpectedly large.".to_owned());
+        }
+        Ok((content_type, bytes.to_vec()))
+    }
+
+    pub async fn fetch_avatar(&self) -> Result<(Option<String>, Vec<u8>), String> {
+        let session = self
+            .active()
+            .ok_or_else(|| "Sign in to your Melodee server first.".to_owned())?;
+        let response = session
+            .http
+            .get(session.api_url("/api/v1/profile/avatar"))
+            .bearer_auth(&session.token)
+            .timeout(Duration::from_secs(30))
+            .send()
+            .await
+            .map_err(|error| format!("Could not load avatar: {error}"))?;
+        let status = response.status();
+        let content_type = response
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_owned);
+        if !status.is_success() {
+            return Err(if status == StatusCode::NOT_FOUND {
+                "This account does not have a custom avatar.".to_owned()
+            } else {
+                format!("Avatar request failed with HTTP {}.", status.as_u16())
+            });
+        }
+        let bytes = response
+            .bytes()
+            .await
+            .map_err(|error| format!("Could not read avatar: {error}"))?;
+        if bytes.len() > 16 * 1024 * 1024 {
+            return Err("Avatar response was unexpectedly large.".to_owned());
+        }
+        Ok((content_type, bytes.to_vec()))
+    }
+
+    pub async fn fetch_track_detail(
+        &self,
+        track_id: &str,
+    ) -> Result<crate::models::TrackDetail, String> {
+        let result = self
+            .api_request("GET", &format!("/api/v1/tracks/{track_id}"), None, None)
+            .await?;
+        if result.status != 200 {
+            return Err(format!(
+                "Track details request failed with HTTP {}.",
+                result.status
+            ));
+        }
+        crate::models::parse_json(result.data)
+    }
+
+    pub async fn flush_outbox(&self) {
+        let Some(session) = self.active() else {
+            return;
+        };
+        // Only one flush may be in flight. A failed try_lock means another task
+        // is already draining the outbox for this process.
+        let Ok(_guard) = self.outbox_flush_lock.try_lock() else {
+            return;
+        };
+        let _ = self
+            .store
+            .prune_outbox(&session.account.id, OUTBOX_MAX_ATTEMPTS);
+        let Ok(items) = self.store.list_outbox(&session.account.id) else {
+            return;
+        };
+        for (id, payload, _attempts) in items {
+            let response = session
+                .http
+                .post(format!("{}/api/v1/plays", session.base_url))
+                .bearer_auth(&session.token)
+                .json(&payload)
+                .timeout(Duration::from_secs(10))
+                .send()
+                .await;
+            match response {
+                Ok(response) if response.status().is_success() => {
+                    let _ = self.store.remove_outbox(&id);
+                }
+                Ok(response)
+                    if response.status().is_client_error()
+                        && response.status() != StatusCode::TOO_MANY_REQUESTS
+                        && response.status() != StatusCode::UNAUTHORIZED =>
+                {
+                    // A permanently invalid event should not poison the queue forever.
+                    let _ = self.store.remove_outbox(&id);
+                }
+                _ => {
+                    // Store::bump_outbox_attempt removes the row once it reaches
+                    // the retry ceiling instead of retaining it indefinitely.
+                    let _ = self.store.bump_outbox_attempt(&id);
+                }
+            }
+        }
+    }
+}
+fn persist_session(store: &Store, session: &ActiveSession) -> Result<(), String> {
+    let config = serde_json::to_string(&session.config)
+        .map_err(|error| format!("could not save server profile: {error}"))?;
+    store
+        .set_setting(CONFIG_KEY, &config)
+        .map_err(|error| format!("could not save server profile: {error}"))?;
+    store
+        .set_setting(
+            SCOPES_KEY,
+            &serde_json::to_string(&session.scopes).unwrap_or_else(|_| "[]".to_owned()),
+        )
+        .map_err(|error| format!("could not save session scopes: {error}"))?;
+    save_token(&session.base_url, &session.token)
+}
+
+fn normalize_config(mut config: ServerConfig) -> Result<ServerConfig, String> {
+    let base = normalized_base(&config.server_url)?;
+    config.server_url = base;
+    if config.client_id.trim().is_empty() {
+        config.client_id = "melojam".to_owned();
+    }
+    Ok(config)
+}
+
+pub fn normalized_base(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("Enter your Melodee server address.".to_owned());
+    }
+    let candidate = if trimmed.contains("://") {
+        trimmed.to_owned()
+    } else {
+        format!("https://{trimmed}")
+    };
+    let mut url =
+        Url::parse(&candidate).map_err(|_| "That server address is not valid.".to_owned())?;
+    if url.scheme() != "https" {
+        let is_loopback = match url.host_str() {
+            Some("localhost") | Some("127.0.0.1") | Some("::1") => true,
+            Some(host) => host.ends_with(".localhost"),
+            None => false,
+        };
+        if url.scheme() != "http" || !is_loopback {
+            return Err(
+                "Use an HTTPS server address (HTTP is allowed only for loopback development)."
+                    .to_owned(),
+            );
+        }
+    }
+    if url.host_str().is_none() {
+        return Err("The server address needs a host name.".to_owned());
+    }
+    if url.query().is_some() || url.fragment().is_some() {
+        return Err("The server address should not include a query string or fragment.".to_owned());
+    }
+    if url.path() != "/" && !url.path().is_empty() {
+        return Err("Enter the site origin, without an /api path.".to_owned());
+    }
+    url.set_path("/");
+    url.set_query(None);
+    url.set_fragment(None);
+    Ok(url.as_str().trim_end_matches('/').to_owned())
+}
+
+fn build_http_client(config: &ServerConfig) -> Result<Client, String> {
+    let mut builder = Client::builder()
+        .user_agent(USER_AGENT)
+        .connect_timeout(Duration::from_secs(10))
+        .pool_idle_timeout(Duration::from_secs(60));
+    if let Some(ca_path) = config
+        .ca_path
+        .as_deref()
+        .filter(|path| !path.trim().is_empty())
+    {
+        let bytes = fs::read(ca_path.trim())
+            .map_err(|error| format!("Could not read the CA certificate at {ca_path}: {error}"))?;
+        for certificate in pem_certificates(&bytes)? {
+            builder = builder.add_root_certificate(certificate);
+        }
+    }
+    builder
+        .build()
+        .map_err(|error| format!("Could not create the secure connection: {error}"))
+}
+
+fn pem_certificates(bytes: &[u8]) -> Result<Vec<reqwest::Certificate>, String> {
+    let text = String::from_utf8_lossy(bytes);
+    let mut certificates = Vec::new();
+    let marker = "-----BEGIN CERTIFICATE-----";
+    let end_marker = "-----END CERTIFICATE-----";
+    let mut rest = text.as_ref();
+    while let Some(start) = rest.find(marker) {
+        let after = &rest[start..];
+        let Some(end) = after.find(end_marker) else {
+            break;
+        };
+        let block = &after[..end + end_marker.len()];
+        certificates.push(
+            reqwest::Certificate::from_pem(block.as_bytes())
+                .map_err(|error| format!("The CA certificate is not valid PEM: {error}"))?,
+        );
+        rest = &after[end + end_marker.len()..];
+    }
+    if certificates.is_empty() {
+        return Err("The CA file does not contain a PEM certificate.".to_owned());
+    }
+    Ok(certificates)
+}
+
+fn extract_error_message(body: &Value, status: StatusCode) -> String {
+    body.get("error")
+        .and_then(|error| error.get("message"))
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+        .unwrap_or_else(|| format!("The Melodee server returned HTTP {}.", status.as_u16()))
+}
+
+pub async fn fetch_account(
+    http: &Client,
+    base_url: &str,
+    token: &str,
+) -> Result<AccountSummary, String> {
+    // Device-grant credentials are listener credentials, not interactive sessions.
+    // The principal endpoint is the identity contract available to this credential;
+    // /profile is deliberately reserved for an interactive browser session.
+    let response = http
+        .get(format!("{base_url}/api/v1/auth/principal"))
+        .bearer_auth(token)
+        .timeout(Duration::from_secs(25))
+        .send()
+        .await
+        .map_err(|error| format!("could not load your account: {error}"))?;
+    let status = response.status();
+    let body: Value = response.json().await.unwrap_or(Value::Null);
+    if !status.is_success() {
+        return Err(format!(
+            "Your session could not be verified (HTTP {}): {}",
+            status.as_u16(),
+            extract_error_message(&body, status)
+        ));
+    }
+    Ok(AccountSummary {
+        id: body
+            .get("accountId")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned(),
+        display_name: body
+            .get("displayName")
+            .and_then(Value::as_str)
+            .unwrap_or("Melodee listener")
+            .to_owned(),
+        avatar_revision: body.get("avatarRevision").and_then(Value::as_i64),
+    })
+}
+
+pub fn keyring_account(base_url: &str) -> String {
+    format!("session:{}", base_url.trim_end_matches('/'))
+}
+
+fn save_token(base_url: &str, token: &str) -> Result<(), String> {
+    let entry = keyring::Entry::new(KEYRING_SERVICE, &keyring_account(base_url))
+        .map_err(|error| format!("OS credential store unavailable: {error}"))?;
+    entry
+        .set_password(token)
+        .map_err(|error| format!("could not save the session in the OS credential store: {error}"))
+}
+
+fn load_token(base_url: &str) -> Result<Option<String>, String> {
+    let entry = keyring::Entry::new(KEYRING_SERVICE, &keyring_account(base_url))
+        .map_err(|error| format!("OS credential store unavailable: {error}"))?;
+    match entry.get_password() {
+        Ok(token) => Ok(Some(token)),
+        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(error) => Err(format!("Could not read the OS credential store: {error}")),
+    }
+}
+
+fn delete_token(base_url: &str) -> Result<(), String> {
+    let entry = keyring::Entry::new(KEYRING_SERVICE, &keyring_account(base_url))
+        .map_err(|error| format!("OS credential store unavailable: {error}"))?;
+    match entry.delete_credential() {
+        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Err(error) => Err(format!("Could not remove the OS credential: {error}")),
+    }
+}
+
+fn validate_api_path(method: &str, path: &str) -> Result<(), String> {
+    let allowed_method = matches!(
+        method.to_uppercase().as_str(),
+        "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
+    );
+    if !allowed_method {
+        return Err("Unsupported HTTP method.".to_owned());
+    }
+    if !path.starts_with("/api/v1/")
+        || path.chars().any(|character| {
+            character.is_control() || character.is_whitespace() || character == '\\'
+        })
+    {
+        return Err("That API path is not allowed.".to_owned());
+    }
+    let path_part = path.split(['?', '#']).next().unwrap_or(path);
+    let lower_path = path_part.to_ascii_lowercase();
+    if path_part.contains("..")
+        || path_part.contains("://")
+        || path_part.starts_with("//")
+        || path_part.contains("//")
+        || lower_path.contains("%2e")
+        || lower_path.contains("%2f")
+        || lower_path.contains("%5c")
+    {
+        return Err("That API path is not allowed.".to_owned());
+    }
+
+    let base = Url::parse("https://melodee.invalid")
+        .map_err(|_| "The internal API origin is invalid.".to_owned())?;
+    let joined = base
+        .join(path)
+        .map_err(|_| "That API path is not valid.".to_owned())?;
+    if joined.scheme() != base.scheme()
+        || joined.host_str() != base.host_str()
+        || joined.port_or_known_default() != base.port_or_known_default()
+    {
+        return Err("That API path is not allowed.".to_owned());
+    }
+    if joined.path().contains("//") || !joined.path().starts_with("/api/v1/") {
+        return Err("Only the Melodee native API can be called from the app.".to_owned());
+    }
+    if joined
+        .path()
+        .to_ascii_lowercase()
+        .starts_with("/api/v1/admin")
+    {
+        return Err("Administrative operations are not available in the player.".to_owned());
+    }
+    Ok(())
+}
+
+pub fn resolve_media_url(base_url: &str, stream_url: &str) -> Result<String, String> {
+    let base = Url::parse(base_url).map_err(|_| "The server address is invalid.".to_owned())?;
+    let resolved = if stream_url.starts_with("http://") || stream_url.starts_with("https://") {
+        Url::parse(stream_url).map_err(|_| "The track stream URL is invalid.".to_owned())?
+    } else {
+        base.join(stream_url)
+            .map_err(|_| "The track stream URL is invalid.".to_owned())?
+    };
+    if resolved.scheme() != base.scheme()
+        || resolved.host_str() != base.host_str()
+        || resolved.port_or_known_default() != base.port_or_known_default()
+    {
+        return Err("The server returned a media URL for a different origin.".to_owned());
+    }
+    Ok(resolved.to_string())
+}
+
+pub async fn probe_server(config: ServerConfig) -> Result<ServerProbe, String> {
+    let base_url = normalized_base(&config.server_url)?;
+    let http = build_http_client(&config)?;
+    let response = http
+        .get(format!("{base_url}/api/v1/openapi.json"))
+        .timeout(Duration::from_secs(20))
+        .send()
+        .await
+        .map_err(|error| format!("Could not reach the Melodee server: {error}"))?;
+    let status = response.status();
+    if !status.is_success() {
+        return Err(format!(
+            "The server answered with HTTP {}, but the Melodee API could not be read.",
+            status.as_u16()
+        ));
+    }
+    let body: Value = response
+        .json()
+        .await
+        .map_err(|_| "The server did not return a Melodee API document.".to_owned())?;
+    let info = body.get("info").cloned().unwrap_or(Value::Null);
+    let version = info
+        .get("version")
+        .and_then(Value::as_str)
+        .unwrap_or("0.0.0")
+        .to_owned();
+    let title = info
+        .get("title")
+        .and_then(Value::as_str)
+        .unwrap_or("Melodee Native API")
+        .to_owned();
+    let supported = api_version_supported(&version);
+    let message = if supported {
+        None
+    } else {
+        Some(format!(
+            "This server exposes API {version}. MeloJam requires Melodee API 1.13 or newer in the 1.x line."
+        ))
+    };
+    Ok(ServerProbe {
+        server_url: base_url,
+        api_version: version,
+        api_title: title,
+        supported,
+        message,
+    })
+}
+
+fn api_version_supported(version: &str) -> bool {
+    let mut parts = version
+        .split(|character: char| !character.is_ascii_digit())
+        .filter(|part| !part.is_empty())
+        .filter_map(|part| part.parse::<u32>().ok());
+    let major = parts.next().unwrap_or(0);
+    let minor = parts.next().unwrap_or(0);
+    major == 1 && minor >= 13
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{api_version_supported, normalized_base, resolve_media_url, validate_api_path};
+
+    #[test]
+    fn normalizes_server_origins() {
+        assert_eq!(
+            normalized_base("https://music.example.com/").unwrap(),
+            "https://music.example.com"
+        );
+        assert_eq!(
+            normalized_base("music.example.com").unwrap(),
+            "https://music.example.com"
+        );
+        assert_eq!(
+            normalized_base("https://music.example.com:8443").unwrap(),
+            "https://music.example.com:8443"
+        );
+        assert_eq!(
+            normalized_base("http://localhost:8080").unwrap(),
+            "http://localhost:8080"
+        );
+        assert_eq!(
+            normalized_base("http://music.localhost:8443").unwrap(),
+            "http://music.localhost:8443"
+        );
+    }
+
+    #[test]
+    fn rejects_unsafe_or_malformed_origins() {
+        assert!(normalized_base("").is_err());
+        assert!(normalized_base("http://music.example.com").is_err());
+        assert!(normalized_base("ftp://music.example.com").is_err());
+        assert!(normalized_base("https://music.example.com/api/v1").is_err());
+        assert!(normalized_base("not a url").is_err());
+    }
+
+    #[test]
+    fn validates_native_api_paths() {
+        for path in [
+            "/api/v1/tracks/abc",
+            "/api/v1/search?q=love&limit=20",
+            "/api/v1/search?q=AC%2FDC&type=all&limit=50",
+            "/api/v1/search?q=...Baby+One+More+Time&limit=20",
+            "/api/v1/stats/listening?fromMillis=1&toMillis=2&timezone=America%2FChicago&limit=10",
+            "/api/v1/plays",
+            "/api/v1/playlists/abc/entries",
+            "/api/v1/playlists/definitions?view=mine&state=inactive",
+            "/api/v1/playlists/abc/metadata",
+            "/api/v1/playlists/abc/evaluations",
+            "/api/v1/playlist-evaluations/abc?pageSize=100",
+            "/api/v1/mql/fields",
+            "/api/v1/mql/validate",
+        ] {
+            assert!(
+                validate_api_path("GET", path).is_ok(),
+                "expected valid: {path}"
+            );
+        }
+        assert!(validate_api_path("POST", "/api/v1/plays").is_ok());
+        assert!(validate_api_path("PATCH", "/api/v1/playlists/abc").is_ok());
+        assert!(validate_api_path("DELETE", "/api/v1/playlists/abc").is_ok());
+    }
+
+    #[test]
+    fn rejects_unsafe_api_paths() {
+        for path in [
+            "",
+            "/api/v2/tracks",
+            "api/v1/tracks",
+            "/api/v1/tracks/../admin",
+            "/api/v1/%2e%2e/admin",
+            "/api/v1/%2E%2E/admin",
+            "/api/v1/tracks/%2fadmin",
+            "/api/v1/tracks/%2Fadmin",
+            "/api/v1/tracks/%5cadmin",
+            "/api/v1/tracks/%5Cadmin",
+            "/api/v1/tracks/\\admin",
+            "/api/v1/tracks/a b",
+            "/api/v1/tracks/a\n",
+            "//evil.com/api/v1/tracks",
+            "https://evil.com/api/v1/tracks",
+            "/api/v1//admin",
+            "/api/v1/Admin/users",
+            "/api/v1/admin",
+            "/api/v1/admin/users",
+        ] {
+            assert!(
+                validate_api_path("GET", path).is_err(),
+                "expected reject: {path}"
+            );
+        }
+        for method in ["TRACE", "CONNECT", "OPTIONS", ""] {
+            assert!(
+                validate_api_path(method, "/api/v1/tracks").is_err(),
+                "expected invalid method: {method}"
+            );
+        }
+        assert!(validate_api_path("GET", "/api/v1/tracks").is_ok());
+    }
+
+    #[test]
+    fn requires_the_native_api_major_version() {
+        assert!(api_version_supported("1.13.0"));
+        assert!(api_version_supported("1.14.2"));
+        assert!(!api_version_supported("1.12.9"));
+        assert!(!api_version_supported("2.0.0"));
+        assert!(!api_version_supported("0.9.0"));
+    }
+
+    #[test]
+    fn media_urls_must_stay_on_the_server_origin() {
+        let base = "https://music.example.com";
+        assert_eq!(
+            resolve_media_url(base, "/api/v1/tracks/abc/stream").unwrap(),
+            "https://music.example.com/api/v1/tracks/abc/stream"
+        );
+        assert_eq!(
+            resolve_media_url(base, "https://music.example.com/api/v1/tracks/abc/stream").unwrap(),
+            "https://music.example.com/api/v1/tracks/abc/stream"
+        );
+        assert!(resolve_media_url(base, "https://elsewhere.example/stream").is_err());
+        assert!(resolve_media_url(base, "http://music.example.com/stream").is_err());
+    }
+}

@@ -1,0 +1,1976 @@
+use std::collections::hash_map::RandomState;
+use std::collections::{HashMap, HashSet};
+use std::fs::{self, File};
+use std::hash::{BuildHasher, Hasher};
+use std::io::BufReader;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use rodio::{Decoder, OutputStream, OutputStreamHandle, Sink};
+use serde_json::json;
+use sha2::{Digest, Sha256};
+use tauri::{AppHandle, Emitter};
+use tokio::io::AsyncWriteExt;
+use tokio::sync::mpsc::error::TryRecvError;
+use tokio::sync::{mpsc, Mutex};
+use uuid::Uuid;
+
+use crate::api::{resolve_media_url, ActiveSession, SessionStore};
+use crate::models::{
+    EnqueueRequest, PlayTracksRequest, PlayerQueue, PlayerSnapshot, QueueEntry, QueuePersisted,
+    RepeatMode,
+};
+use crate::store::Store;
+
+const AUDIO_CACHE_LIMIT_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+const HISTORY_LIMIT: usize = 200;
+const PROGRESS_INTERVAL: Duration = Duration::from_millis(300);
+const PLAYER_STATE_EVENT: &str = "player:state";
+
+enum AudioCommand {
+    Play { generation: u64, path: PathBuf },
+    Pause,
+    Resume,
+    Seek { generation: u64, position_ms: i64 },
+    SetVolume(f32),
+    Stop,
+}
+
+enum AudioEvent {
+    Progress {
+        generation: u64,
+        position_ms: i64,
+    },
+    Ended {
+        generation: u64,
+    },
+    Error {
+        generation: Option<u64>,
+        message: String,
+    },
+}
+
+struct AudioWorker {
+    stream: Option<OutputStream>,
+    handle: Option<OutputStreamHandle>,
+    sink: Option<Sink>,
+    current_generation: Option<u64>,
+    volume: f32,
+    last_progress: Instant,
+}
+
+impl AudioWorker {
+    fn new() -> Self {
+        Self {
+            stream: None,
+            handle: None,
+            sink: None,
+            current_generation: None,
+            volume: 0.8,
+            last_progress: Instant::now(),
+        }
+    }
+
+    fn idle_or_paused(&self) -> bool {
+        self.sink
+            .as_ref()
+            .is_none_or(|active_sink| active_sink.is_paused())
+    }
+
+    fn process(&mut self, command: AudioCommand, events: &mpsc::UnboundedSender<AudioEvent>) {
+        match command {
+            AudioCommand::Play { generation, path } => {
+                let file = match File::open(&path) {
+                    Ok(file) => file,
+                    Err(error) => {
+                        let _ = events.send(AudioEvent::Error {
+                            generation: Some(generation),
+                            message: format!("Could not open the cached audio file: {error}"),
+                        });
+                        return;
+                    }
+                };
+                let decoder = match Decoder::new(BufReader::new(file)) {
+                    Ok(decoder) => decoder,
+                    Err(error) => {
+                        let _ = events.send(AudioEvent::Error {
+                            generation: Some(generation),
+                            message: format!("This audio format could not be decoded: {error}"),
+                        });
+                        return;
+                    }
+                };
+                if self.handle.is_none() {
+                    match OutputStream::try_default() {
+                        Ok((new_stream, new_handle)) => {
+                            self.stream = Some(new_stream);
+                            self.handle = Some(new_handle);
+                        }
+                        Err(error) => {
+                            let _ = events.send(AudioEvent::Error {
+                                generation: Some(generation),
+                                message: format!("No audio output device is available: {error}"),
+                            });
+                            return;
+                        }
+                    }
+                }
+                let Some(output_handle) = self.handle.as_ref() else {
+                    return;
+                };
+                let new_sink = match Sink::try_new(output_handle) {
+                    Ok(sink) => sink,
+                    Err(error) => {
+                        let _ = events.send(AudioEvent::Error {
+                            generation: Some(generation),
+                            message: format!("Could not open audio playback: {error}"),
+                        });
+                        return;
+                    }
+                };
+                if let Some(old_sink) = self.sink.take() {
+                    old_sink.stop();
+                }
+                new_sink.set_volume(self.volume);
+                new_sink.append(decoder);
+                new_sink.play();
+                self.sink = Some(new_sink);
+                self.current_generation = Some(generation);
+                self.last_progress = Instant::now();
+            }
+            AudioCommand::Pause => {
+                if let Some(active_sink) = self.sink.as_ref() {
+                    active_sink.pause();
+                }
+            }
+            AudioCommand::Resume => {
+                if let Some(active_sink) = self.sink.as_ref() {
+                    active_sink.play();
+                }
+            }
+            AudioCommand::Seek {
+                generation,
+                position_ms,
+            } => {
+                if self.current_generation == Some(generation) {
+                    if let Some(active_sink) = self.sink.as_ref() {
+                        if let Err(error) =
+                            active_sink.try_seek(Duration::from_millis(position_ms.max(0) as u64))
+                        {
+                            let _ = events.send(AudioEvent::Error {
+                                generation: Some(generation),
+                                message: format!("Could not seek in this track: {error}"),
+                            });
+                        }
+                    }
+                }
+            }
+            AudioCommand::SetVolume(value) => {
+                self.volume = value.clamp(0.0, 1.0);
+                if let Some(active_sink) = self.sink.as_ref() {
+                    active_sink.set_volume(self.volume);
+                }
+            }
+            AudioCommand::Stop => {
+                if let Some(old_sink) = self.sink.take() {
+                    old_sink.stop();
+                }
+                self.current_generation = None;
+            }
+        }
+    }
+
+    fn emit_progress_if_due(&mut self, events: &mpsc::UnboundedSender<AudioEvent>) {
+        let Some(generation) = self.current_generation else {
+            return;
+        };
+        let Some(active_sink) = self.sink.as_ref() else {
+            return;
+        };
+        if self.last_progress.elapsed() < PROGRESS_INTERVAL {
+            return;
+        }
+        let position_ms = active_sink.get_pos().as_millis() as i64;
+        let _ = events.send(AudioEvent::Progress {
+            generation,
+            position_ms,
+        });
+        self.last_progress = Instant::now();
+    }
+
+    fn check_finished(&mut self, events: &mpsc::UnboundedSender<AudioEvent>) {
+        if !self
+            .sink
+            .as_ref()
+            .is_some_and(|active_sink| active_sink.empty())
+        {
+            return;
+        }
+        let Some(generation) = self.current_generation.take() else {
+            return;
+        };
+        self.sink = None;
+        let _ = events.send(AudioEvent::Ended { generation });
+        self.last_progress = Instant::now();
+    }
+}
+
+fn spawn_audio_worker(
+    events: mpsc::UnboundedSender<AudioEvent>,
+) -> mpsc::UnboundedSender<AudioCommand> {
+    let (commands_tx, mut commands_rx) = mpsc::unbounded_channel::<AudioCommand>();
+    let _ = std::thread::Builder::new()
+        .name("melojam-audio".to_owned())
+        .spawn(move || {
+            let mut worker = AudioWorker::new();
+
+            'worker: loop {
+                // Idle, stopped and paused sinks have no progress to report. Sleep
+                // until a command arrives instead of busy-looping on a timer.
+                if worker.idle_or_paused() {
+                    let Some(command) = commands_rx.blocking_recv() else {
+                        break;
+                    };
+                    worker.process(command, &events);
+                    loop {
+                        match commands_rx.try_recv() {
+                            Ok(command) => worker.process(command, &events),
+                            Err(TryRecvError::Empty) => break,
+                            Err(TryRecvError::Disconnected) => break 'worker,
+                        }
+                    }
+                    continue;
+                }
+
+                loop {
+                    match commands_rx.try_recv() {
+                        Ok(command) => worker.process(command, &events),
+                        Err(TryRecvError::Empty) => break,
+                        Err(TryRecvError::Disconnected) => break 'worker,
+                    }
+                }
+                if worker.idle_or_paused() {
+                    continue;
+                }
+
+                worker.emit_progress_if_due(&events);
+                worker.check_finished(&events);
+                std::thread::sleep(Duration::from_millis(16));
+            }
+        });
+    commands_tx
+}
+
+struct ActiveAttempt {
+    track_id: String,
+    event_id: String,
+}
+
+struct PlayerState {
+    queue: Vec<QueueEntry>,
+    current: Option<String>,
+    shuffle: bool,
+    repeat_mode: RepeatMode,
+    volume: f32,
+    status: String,
+    is_playing: bool,
+    audio_loaded: bool,
+    position_ms: i64,
+    duration_ms: Option<i64>,
+    error: Option<String>,
+    queue_revision: u64,
+    shuffle_remaining: Vec<String>,
+    history: Vec<String>,
+    generation: u64,
+    attempt: Option<ActiveAttempt>,
+    account_id: Option<String>,
+}
+
+struct PlayerInner {
+    state: Mutex<PlayerState>,
+    session: Arc<SessionStore>,
+    store: Arc<Store>,
+    commands: mpsc::UnboundedSender<AudioCommand>,
+    cache_dir: PathBuf,
+    detail_cache: Mutex<HashMap<String, (crate::models::TrackDetail, Instant)>>,
+    download_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    app: Option<AppHandle>,
+}
+
+impl PlayerInner {
+    fn emit(&self, snapshot: &PlayerSnapshot) {
+        if let Some(app) = &self.app {
+            let _ = app.emit(PLAYER_STATE_EVENT, snapshot);
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct PlayerService {
+    inner: Arc<PlayerInner>,
+}
+
+impl PlayerService {
+    /// Headless constructor used by tests and callers that do not have a Tauri
+    /// app handle. Production setup uses `with_app` so player state can be emitted.
+    #[allow(dead_code)]
+    pub fn new(store: Arc<Store>, session: Arc<SessionStore>, cache_dir: PathBuf) -> Self {
+        Self::with_app(store, session, cache_dir, None)
+    }
+
+    pub fn with_app(
+        store: Arc<Store>,
+        session: Arc<SessionStore>,
+        cache_dir: PathBuf,
+        app: Option<AppHandle>,
+    ) -> Self {
+        let (events_tx, mut events_rx) = mpsc::unbounded_channel::<AudioEvent>();
+        let commands = spawn_audio_worker(events_tx);
+        let _ = fs::create_dir_all(&cache_dir);
+        let volume = store.load_volume().unwrap_or(0.8);
+        let state = PlayerState {
+            queue: Vec::new(),
+            current: None,
+            shuffle: false,
+            repeat_mode: RepeatMode::Off,
+            volume,
+            status: "idle".to_owned(),
+            is_playing: false,
+            audio_loaded: false,
+            position_ms: 0,
+            duration_ms: None,
+            error: None,
+            queue_revision: 1,
+            shuffle_remaining: Vec::new(),
+            history: Vec::new(),
+            generation: 0,
+            attempt: None,
+            account_id: None,
+        };
+
+        let inner = Arc::new(PlayerInner {
+            state: Mutex::new(state),
+            session,
+            store,
+            commands,
+            cache_dir,
+            detail_cache: Mutex::new(HashMap::new()),
+            download_locks: Mutex::new(HashMap::new()),
+            app,
+        });
+
+        // Apply the restored volume before anything can enqueue Play. The audio
+        // worker starts with its own default, and the command channel is FIFO.
+        let _ = inner.commands.send(AudioCommand::SetVolume(volume));
+
+        let listener_inner = inner.clone();
+        tauri::async_runtime::spawn(async move {
+            while let Some(event) = events_rx.recv().await {
+                match event {
+                    AudioEvent::Progress {
+                        generation,
+                        position_ms,
+                    } => {
+                        let snapshot = {
+                            let mut state = listener_inner.state.lock().await;
+                            if state.generation == generation {
+                                state.position_ms = position_ms.max(0);
+                                Some(snapshot_from(&state))
+                            } else {
+                                None
+                            }
+                        };
+                        if let Some(snapshot) = snapshot {
+                            listener_inner.emit(&snapshot);
+                        }
+                    }
+                    AudioEvent::Ended { generation } => {
+                        handle_natural_end(&listener_inner, generation).await;
+                    }
+                    AudioEvent::Error {
+                        generation,
+                        message,
+                    } => {
+                        let snapshot = {
+                            let mut state = listener_inner.state.lock().await;
+                            if generation.is_none()
+                                || state.generation == generation.unwrap_or_default()
+                            {
+                                state.status = "error".to_owned();
+                                state.is_playing = false;
+                                state.audio_loaded = false;
+                                state.attempt = None;
+                                state.error = Some(message);
+                                Some(snapshot_from(&state))
+                            } else {
+                                None
+                            }
+                        };
+                        if let Some(snapshot) = snapshot {
+                            listener_inner.emit(&snapshot);
+                        }
+                    }
+                }
+            }
+        });
+
+        Self { inner }
+    }
+
+    pub async fn attach_account(&self, account_id: &str) {
+        let inner = self.inner.clone();
+        let already_attached = {
+            let state = inner.state.lock().await;
+            state.account_id.as_deref() == Some(account_id)
+        };
+        if already_attached {
+            return;
+        }
+
+        let loaded = match inner.store.load_queue(account_id) {
+            Ok(queue) => queue,
+            Err(error) => {
+                eprintln!("warning: could not load the saved queue for this account: {error}");
+                None
+            }
+        };
+
+        let (snapshot, volume) = {
+            let mut state = inner.state.lock().await;
+            if state.account_id.as_deref() == Some(account_id) {
+                return;
+            }
+            let next_revision = state.queue_revision.wrapping_add(1);
+
+            // Wipe every trace of the previous account's in-memory queue before
+            // attaching the restored account's queue.
+            state.queue.clear();
+            state.current = None;
+            state.history.clear();
+            state.shuffle_remaining.clear();
+            state.shuffle = false;
+            state.repeat_mode = RepeatMode::Off;
+            state.status = "idle".to_owned();
+            state.is_playing = false;
+            state.audio_loaded = false;
+            state.position_ms = 0;
+            state.duration_ms = None;
+            state.error = None;
+            state.attempt = None;
+            state.generation = state.generation.wrapping_add(1);
+            state.queue_revision = next_revision;
+            state.account_id = Some(account_id.to_owned());
+
+            if let Some(saved) = loaded {
+                let entries = saved.entries;
+                let valid: HashSet<String> = entries
+                    .iter()
+                    .map(|entry| entry.occurrence_id.clone())
+                    .collect();
+                let mut current = saved.current_occurrence_id.filter(|id| valid.contains(id));
+                if current.is_none() {
+                    current = entries.first().map(|entry| entry.occurrence_id.clone());
+                }
+                let shuffle_remaining = saved
+                    .shuffle_remaining
+                    .into_iter()
+                    .filter(|id| valid.contains(id) && Some(id) != current.as_ref())
+                    .collect();
+                let mut history: Vec<String> = saved
+                    .history
+                    .into_iter()
+                    .filter(|id| valid.contains(id))
+                    .collect();
+                trim_history(&mut history);
+
+                state.volume = saved.volume.clamp(0.0, 1.0);
+                state.shuffle = saved.shuffle;
+                state.repeat_mode = saved.repeat_mode;
+                state.queue = entries;
+                state.current = current;
+                state.shuffle_remaining = shuffle_remaining;
+                state.history = history;
+                state.queue_revision = next_revision.max(saved.queue_revision);
+                state.duration_ms = current_entry(&state).and_then(|entry| entry.track.duration_ms);
+                state.status = if state.current.is_some() {
+                    "stopped".to_owned()
+                } else {
+                    "idle".to_owned()
+                };
+            }
+            (snapshot_from(&state), state.volume)
+        };
+
+        // Stop any audio from the previous account, then apply the restored
+        // volume before playback can be started for the new account.
+        let _ = inner.commands.send(AudioCommand::Stop);
+        let _ = inner.commands.send(AudioCommand::SetVolume(volume));
+        let _ = inner.store.save_volume(volume);
+        inner.emit(&snapshot);
+    }
+
+    /// Clear the active player without touching the signed-out account's saved
+    /// queue, so switching accounts cannot expose the previous account's queue.
+    pub async fn detach_account(&self) {
+        let inner = self.inner.clone();
+        let (outgoing, played_ms, snapshot) = {
+            let mut state = inner.state.lock().await;
+            let outgoing = state.attempt.take();
+            let played_ms = state.position_ms;
+            state.queue.clear();
+            state.current = None;
+            state.history.clear();
+            state.shuffle_remaining.clear();
+            state.shuffle = false;
+            state.repeat_mode = RepeatMode::Off;
+            state.status = "idle".to_owned();
+            state.is_playing = false;
+            state.audio_loaded = false;
+            state.position_ms = 0;
+            state.duration_ms = None;
+            state.error = None;
+            state.attempt = None;
+            state.generation = state.generation.wrapping_add(1);
+            state.queue_revision = state.queue_revision.wrapping_add(1);
+            state.account_id = None;
+            (outgoing, played_ms, snapshot_from(&state))
+        };
+        let _ = inner.commands.send(AudioCommand::Stop);
+        inner.emit(&snapshot);
+        if let Some(attempt) = outgoing {
+            report_attempt(&inner, attempt, played_ms, "interrupted");
+        }
+    }
+
+    pub async fn snapshot(&self) -> PlayerSnapshot {
+        let state = self.inner.state.lock().await;
+        snapshot_from(&state)
+    }
+
+    pub async fn queue(&self) -> PlayerQueue {
+        let state = self.inner.state.lock().await;
+        PlayerQueue {
+            revision: state.queue_revision,
+            current_occurrence_id: state.current.clone(),
+            entries: state.queue.clone(),
+        }
+    }
+
+    pub async fn play_tracks(&self, request: PlayTracksRequest) -> Result<PlayerSnapshot, String> {
+        if request.tracks.is_empty() {
+            return Err("There are no tracks to play.".to_owned());
+        }
+        let mut tracks = request.tracks;
+        let start_index = request.start_index.min(tracks.len().saturating_sub(1));
+        let requested_shuffle = request.shuffle;
+        let mut entries: Vec<QueueEntry> = tracks
+            .drain(..)
+            .map(|track| QueueEntry {
+                occurrence_id: Uuid::new_v4().to_string(),
+                track,
+            })
+            .collect();
+        let shuffled = if requested_shuffle == Some(true) {
+            shuffled_start(&entries)
+        } else {
+            None
+        };
+        let start_id = shuffled
+            .as_ref()
+            .map(|(start, _)| start.clone())
+            .unwrap_or_else(|| entries[start_index].occurrence_id.clone());
+        let inner = self.inner.clone();
+        let mut state = inner.state.lock().await;
+        if let Some(shuffle) = requested_shuffle {
+            state.shuffle = shuffle;
+        }
+        let outgoing = state.attempt.take();
+        let played_ms = state.position_ms;
+        state.queue = std::mem::take(&mut entries);
+        state.current = Some(start_id.clone());
+        state.history.clear();
+        state.attempt = None;
+        state.status = "loading".to_owned();
+        state.is_playing = false;
+        state.audio_loaded = false;
+        state.position_ms = 0;
+        state.error = None;
+        state.duration_ms = current_entry(&state).and_then(|entry| entry.track.duration_ms);
+        state.generation = state.generation.wrapping_add(1);
+        state.queue_revision = state.queue_revision.wrapping_add(1);
+        let generation = state.generation;
+        state.shuffle_remaining = match shuffled {
+            Some((_, remaining)) => remaining,
+            None if state.shuffle => shuffled_queue_ids(&state.queue, &start_id),
+            None => Vec::new(),
+        };
+        let persisted = persisted_from(&state);
+        drop(state);
+        let _ = inner.store.save_queue(&persisted);
+        let _ = inner.commands.send(AudioCommand::Stop);
+        if let Some(attempt) = outgoing {
+            report_attempt(&inner, attempt, played_ms, "skipped");
+        }
+        spawn_load(inner.clone(), generation, start_id);
+        Ok(snapshot_of(&inner).await)
+    }
+
+    pub async fn enqueue(&self, request: EnqueueRequest) -> Result<PlayerSnapshot, String> {
+        if request.tracks.is_empty() {
+            return Ok(self.snapshot().await);
+        }
+        let inner = self.inner.clone();
+        let mut state = inner.state.lock().await;
+        let mut new_entries: Vec<QueueEntry> = request
+            .tracks
+            .into_iter()
+            .map(|track| QueueEntry {
+                occurrence_id: Uuid::new_v4().to_string(),
+                track,
+            })
+            .collect();
+        let new_ids: Vec<String> = new_entries
+            .iter()
+            .map(|entry| entry.occurrence_id.clone())
+            .collect();
+        match request.mode.as_str() {
+            "next" => {
+                if let Some(current_id) = state.current.clone() {
+                    if let Some(index) = state
+                        .queue
+                        .iter()
+                        .position(|entry| entry.occurrence_id == current_id)
+                    {
+                        let insert_at = index + 1;
+                        state
+                            .queue
+                            .splice(insert_at..insert_at, new_entries.drain(..));
+                    } else {
+                        state.queue.append(&mut new_entries);
+                    }
+                    if state.shuffle {
+                        // The scheduler pops from the end of shuffle_remaining, so
+                        // reverse-play-next entries become the soonest picks.
+                        for id in new_ids.into_iter().rev() {
+                            state.shuffle_remaining.push(id);
+                        }
+                    }
+                } else {
+                    state.queue.append(&mut new_entries);
+                    if state.shuffle {
+                        state.shuffle_remaining.extend(new_ids);
+                    }
+                }
+            }
+            _ => {
+                state.queue.append(&mut new_entries);
+                if state.shuffle {
+                    if state.current.is_some() {
+                        insert_ids_random(&mut state.shuffle_remaining, new_ids);
+                    } else {
+                        state.shuffle_remaining.extend(new_ids);
+                        shuffle_ids(&mut state.shuffle_remaining);
+                    }
+                }
+            }
+        }
+        state.queue_revision = state.queue_revision.wrapping_add(1);
+        let persisted = persisted_from(&state);
+        drop(state);
+        let _ = inner.store.save_queue(&persisted);
+        Ok(snapshot_of(&inner).await)
+    }
+
+    pub async fn remove_entry(&self, occurrence_id: &str) -> Result<PlayerSnapshot, String> {
+        let inner = self.inner.clone();
+        let mut state = inner.state.lock().await;
+        if state.current.as_deref() == Some(occurrence_id) {
+            return Err("Skip to another track before removing the current one.".to_owned());
+        }
+        state
+            .queue
+            .retain(|entry| entry.occurrence_id != occurrence_id);
+        state.shuffle_remaining.retain(|id| id != occurrence_id);
+        state.history.retain(|id| id != occurrence_id);
+        state.queue_revision = state.queue_revision.wrapping_add(1);
+        let persisted = persisted_from(&state);
+        drop(state);
+        let _ = inner.store.save_queue(&persisted);
+        Ok(snapshot_of(&inner).await)
+    }
+
+    pub async fn move_entry(
+        &self,
+        occurrence_id: &str,
+        offset: i64,
+    ) -> Result<PlayerSnapshot, String> {
+        let inner = self.inner.clone();
+        let mut state = inner.state.lock().await;
+        let Some(index) = state
+            .queue
+            .iter()
+            .position(|entry| entry.occurrence_id == occurrence_id)
+        else {
+            return Err("That queue item no longer exists.".to_owned());
+        };
+        let target = index as i64 + offset;
+        if target < 0 || target >= state.queue.len() as i64 {
+            return Ok(snapshot_from(&state));
+        }
+        state.queue.swap(index, target as usize);
+        state.queue_revision = state.queue_revision.wrapping_add(1);
+        let persisted = persisted_from(&state);
+        drop(state);
+        let _ = inner.store.save_queue(&persisted);
+        Ok(snapshot_of(&inner).await)
+    }
+
+    pub async fn clear_queue(&self) -> Result<PlayerSnapshot, String> {
+        let inner = self.inner.clone();
+        let mut state = inner.state.lock().await;
+        let outgoing = state.attempt.take();
+        let played_ms = state.position_ms;
+        state.queue.clear();
+        state.current = None;
+        state.history.clear();
+        state.shuffle_remaining.clear();
+        state.status = "idle".to_owned();
+        state.is_playing = false;
+        state.audio_loaded = false;
+        state.position_ms = 0;
+        state.duration_ms = None;
+        state.error = None;
+        state.attempt = None;
+        state.generation = state.generation.wrapping_add(1);
+        state.queue_revision = state.queue_revision.wrapping_add(1);
+        let persisted = persisted_from(&state);
+        drop(state);
+        let _ = inner.commands.send(AudioCommand::Stop);
+        let _ = inner.store.save_queue(&persisted);
+        if let Some(attempt) = outgoing {
+            report_attempt(&inner, attempt, played_ms, "interrupted");
+        }
+        Ok(snapshot_of(&inner).await)
+    }
+
+    pub async fn play_index(&self, index: usize) -> Result<PlayerSnapshot, String> {
+        let inner = self.inner.clone();
+        let mut state = inner.state.lock().await;
+        let Some((target_id, duration)) = state
+            .queue
+            .get(index)
+            .map(|entry| (entry.occurrence_id.clone(), entry.track.duration_ms))
+        else {
+            return Err("That queue position no longer exists.".to_owned());
+        };
+        if state.current.as_deref() == Some(target_id.as_str()) {
+            let should_toggle = !matches!(state.status.as_str(), "playing" | "loading");
+            drop(state);
+            if should_toggle {
+                return self.toggle().await;
+            }
+            return Ok(self.snapshot().await);
+        }
+        let outgoing = state.attempt.take();
+        let played_ms = state.position_ms;
+        if let Some(current) = state.current.clone() {
+            push_history(&mut state, current);
+        }
+        state.shuffle_remaining.retain(|id| id != &target_id);
+        state.current = Some(target_id.clone());
+        state.status = "loading".to_owned();
+        state.is_playing = false;
+        state.audio_loaded = false;
+        state.position_ms = 0;
+        state.duration_ms = duration;
+        state.error = None;
+        state.attempt = None;
+        state.generation = state.generation.wrapping_add(1);
+        state.queue_revision = state.queue_revision.wrapping_add(1);
+        let generation = state.generation;
+        let persisted = persisted_from(&state);
+        drop(state);
+        let _ = inner.commands.send(AudioCommand::Stop);
+        let _ = inner.store.save_queue(&persisted);
+        if let Some(attempt) = outgoing {
+            report_attempt(&inner, attempt, played_ms, "skipped");
+        }
+        spawn_load(inner.clone(), generation, target_id);
+        Ok(snapshot_of(&inner).await)
+    }
+
+    pub async fn next(&self) -> Result<PlayerSnapshot, String> {
+        self.skip_to_next(true).await
+    }
+
+    pub async fn previous(&self) -> Result<PlayerSnapshot, String> {
+        let inner = self.inner.clone();
+        let mut state = inner.state.lock().await;
+        let Some(current) = state.current.clone() else {
+            return Ok(snapshot_from(&state));
+        };
+        let target = select_previous(&mut state);
+        if target.is_none() {
+            return Ok(snapshot_from(&state));
+        }
+        let target_id = target.expect("checked above");
+        let outgoing = state.attempt.take();
+        let played_ms = state.position_ms;
+        state.shuffle_remaining.retain(|id| id != &target_id);
+        state.current = Some(target_id.clone());
+        state.status = "loading".to_owned();
+        state.is_playing = false;
+        state.audio_loaded = false;
+        state.position_ms = 0;
+        state.duration_ms = current_entry(&state).and_then(|entry| entry.track.duration_ms);
+        state.error = None;
+        state.attempt = None;
+        state.generation = state.generation.wrapping_add(1);
+        state.queue_revision = state.queue_revision.wrapping_add(1);
+        let generation = state.generation;
+        let persisted = persisted_from(&state);
+        drop(state);
+        let _ = inner.commands.send(AudioCommand::Stop);
+        let _ = inner.store.save_queue(&persisted);
+        if let Some(attempt) = outgoing {
+            report_attempt(&inner, attempt, played_ms, "skipped");
+        }
+        let _ = current;
+        spawn_load(inner.clone(), generation, target_id);
+        Ok(snapshot_of(&inner).await)
+    }
+
+    async fn skip_to_next(&self, manual: bool) -> Result<PlayerSnapshot, String> {
+        let inner = self.inner.clone();
+        let mut state = inner.state.lock().await;
+        let Some(current) = state.current.clone() else {
+            return Ok(snapshot_from(&state));
+        };
+        let target = select_next(&mut state, false, manual);
+        let outgoing = state.attempt.take();
+        let played_ms = state.position_ms;
+        let Some(target_id) = target else {
+            state.status = "ended".to_owned();
+            state.is_playing = false;
+            state.audio_loaded = false;
+            state.generation = state.generation.wrapping_add(1);
+            state.attempt = None;
+            let persisted = persisted_from(&state);
+            drop(state);
+            let _ = inner.commands.send(AudioCommand::Stop);
+            let _ = inner.store.save_queue(&persisted);
+            if let Some(attempt) = outgoing {
+                report_attempt(&inner, attempt, played_ms, "skipped");
+            }
+            return Ok(snapshot_of(&inner).await);
+        };
+        state.shuffle_remaining.retain(|id| id != &target_id);
+        state.current = Some(target_id.clone());
+        state.status = "loading".to_owned();
+        state.is_playing = false;
+        state.audio_loaded = false;
+        state.position_ms = 0;
+        state.duration_ms = current_entry(&state).and_then(|entry| entry.track.duration_ms);
+        state.error = None;
+        state.attempt = None;
+        state.generation = state.generation.wrapping_add(1);
+        state.queue_revision = state.queue_revision.wrapping_add(1);
+        let generation = state.generation;
+        let persisted = persisted_from(&state);
+        drop(state);
+        let _ = inner.commands.send(AudioCommand::Stop);
+        let _ = inner.store.save_queue(&persisted);
+        if let Some(attempt) = outgoing {
+            report_attempt(&inner, attempt, played_ms, "skipped");
+        }
+        let _ = current;
+        spawn_load(inner.clone(), generation, target_id);
+        Ok(snapshot_of(&inner).await)
+    }
+
+    pub async fn toggle(&self) -> Result<PlayerSnapshot, String> {
+        let inner = self.inner.clone();
+        let mut state = inner.state.lock().await;
+        if state.status == "playing" {
+            state.is_playing = false;
+            state.status = "paused".to_owned();
+            drop(state);
+            let _ = inner.commands.send(AudioCommand::Pause);
+            return Ok(snapshot_of(&self.inner).await);
+        }
+        if state.status == "paused" && state.audio_loaded {
+            state.is_playing = true;
+            state.status = "playing".to_owned();
+            drop(state);
+            let _ = inner.commands.send(AudioCommand::Resume);
+            return Ok(snapshot_of(&self.inner).await);
+        }
+        if state.status == "loading" {
+            return Ok(snapshot_from(&state));
+        }
+        let Some(current_id) = state.current.clone() else {
+            return Ok(snapshot_from(&state));
+        };
+        let outgoing = state.attempt.take();
+        let played_ms = state.position_ms;
+        state.status = "loading".to_owned();
+        state.is_playing = false;
+        state.audio_loaded = false;
+        state.position_ms = 0;
+        state.error = None;
+        state.generation = state.generation.wrapping_add(1);
+        let generation = state.generation;
+        let persisted = persisted_from(&state);
+        drop(state);
+        let _ = inner.commands.send(AudioCommand::Stop);
+        let _ = inner.store.save_queue(&persisted);
+        if let Some(attempt) = outgoing {
+            report_attempt(&inner, attempt, played_ms, "interrupted");
+        }
+        spawn_load(inner.clone(), generation, current_id);
+        Ok(snapshot_of(&inner).await)
+    }
+
+    pub async fn pause(&self) -> Result<PlayerSnapshot, String> {
+        let inner = self.inner.clone();
+        let paused = {
+            let mut state = inner.state.lock().await;
+            if state.status == "playing" {
+                state.status = "paused".to_owned();
+                state.is_playing = false;
+                true
+            } else {
+                false
+            }
+        };
+        if paused {
+            let _ = inner.commands.send(AudioCommand::Pause);
+        }
+        Ok(snapshot_of(&inner).await)
+    }
+
+    pub async fn resume(&self) -> Result<PlayerSnapshot, String> {
+        let inner = self.inner.clone();
+        let mut state = inner.state.lock().await;
+        if state.status == "paused" && state.audio_loaded {
+            state.status = "playing".to_owned();
+            state.is_playing = true;
+            drop(state);
+            let _ = inner.commands.send(AudioCommand::Resume);
+            return Ok(snapshot_of(&inner).await);
+        }
+        drop(state);
+        self.toggle().await
+    }
+
+    pub async fn seek(&self, position_ms: i64) -> Result<PlayerSnapshot, String> {
+        let inner = self.inner.clone();
+        let mut state = inner.state.lock().await;
+        if !state.audio_loaded {
+            return Err("This track is not ready to seek yet.".to_owned());
+        }
+        let duration = state.duration_ms.unwrap_or(i64::MAX).max(0);
+        let target = position_ms.max(0).min(duration);
+        state.position_ms = target;
+        let generation = state.generation;
+        drop(state);
+        let _ = inner.commands.send(AudioCommand::Seek {
+            generation,
+            position_ms: target,
+        });
+        Ok(snapshot_of(&inner).await)
+    }
+
+    pub async fn set_volume(&self, volume: f32) -> Result<PlayerSnapshot, String> {
+        let inner = self.inner.clone();
+        let mut state = inner.state.lock().await;
+        let volume = volume.clamp(0.0, 1.0);
+        state.volume = volume;
+        let persisted = persisted_from(&state);
+        drop(state);
+        let _ = inner.commands.send(AudioCommand::SetVolume(volume));
+        let _ = inner.store.save_queue(&persisted);
+        let _ = inner.store.save_volume(volume);
+        Ok(snapshot_of(&inner).await)
+    }
+
+    pub async fn set_shuffle(&self, shuffle: bool) -> Result<PlayerSnapshot, String> {
+        let inner = self.inner.clone();
+        let persisted = {
+            let mut state = inner.state.lock().await;
+            if state.shuffle != shuffle {
+                state.shuffle = shuffle;
+                if shuffle {
+                    state.shuffle_remaining = state
+                        .current
+                        .clone()
+                        .map(|current| shuffled_queue_ids(&state.queue, &current))
+                        .unwrap_or_else(|| {
+                            let mut ids: Vec<String> = state
+                                .queue
+                                .iter()
+                                .map(|entry| entry.occurrence_id.clone())
+                                .collect();
+                            shuffle_ids(&mut ids);
+                            ids
+                        });
+                } else {
+                    state.shuffle_remaining.clear();
+                }
+                Some(persisted_from(&state))
+            } else {
+                None
+            }
+        };
+        if let Some(persisted) = persisted {
+            let _ = inner.store.save_queue(&persisted);
+        }
+        Ok(snapshot_of(&inner).await)
+    }
+
+    pub async fn set_repeat(&self, repeat_mode: RepeatMode) -> Result<PlayerSnapshot, String> {
+        let inner = self.inner.clone();
+        let mut state = inner.state.lock().await;
+        state.repeat_mode = repeat_mode;
+        let persisted = persisted_from(&state);
+        drop(state);
+        let _ = inner.store.save_queue(&persisted);
+        Ok(snapshot_of(&inner).await)
+    }
+}
+
+fn spawn_load(inner: Arc<PlayerInner>, generation: u64, occurrence_id: String) {
+    tauri::async_runtime::spawn(async move {
+        if let Err(error) = load_and_play(inner.clone(), generation, &occurrence_id).await {
+            let snapshot = {
+                let mut state = inner.state.lock().await;
+                if state.generation == generation
+                    && state.current.as_deref() == Some(occurrence_id.as_str())
+                {
+                    state.status = "error".to_owned();
+                    state.is_playing = false;
+                    state.audio_loaded = false;
+                    state.attempt = None;
+                    state.error = Some(error);
+                    Some(snapshot_from(&state))
+                } else {
+                    None
+                }
+            };
+            if let Some(snapshot) = snapshot {
+                inner.emit(&snapshot);
+            }
+            return;
+        }
+        // load_and_play updates playback state without returning a snapshot of
+        // its own; publish the completed transition to the UI.
+        let _ = snapshot_of(&inner).await;
+    });
+}
+
+async fn load_and_play(
+    inner: Arc<PlayerInner>,
+    generation: u64,
+    occurrence_id: &str,
+) -> Result<(), String> {
+    let track_id = {
+        let state = inner.state.lock().await;
+        if state.generation != generation {
+            return Ok(());
+        }
+        if state.current.as_deref() != Some(occurrence_id) {
+            return Ok(());
+        }
+        let Some(entry) = current_entry(&state) else {
+            return Ok(());
+        };
+        entry.track.id.clone()
+    };
+
+    let detail = resolve_track_detail(&inner, &track_id).await?;
+    let Some(asset) = detail.preferred_asset.as_ref() else {
+        return Err("This track has no playable audio file.".to_owned());
+    };
+    if !asset.playable {
+        return Err("This track's audio file is not currently available.".to_owned());
+    }
+    if asset.stream_url.trim().is_empty() {
+        return Err("The server did not provide a stream for this track.".to_owned());
+    }
+    let duration = detail.duration_ms;
+    {
+        let mut state = inner.state.lock().await;
+        if state.generation != generation || state.current.as_deref() != Some(occurrence_id) {
+            return Ok(());
+        }
+        state.duration_ms = duration;
+    }
+
+    let path = prepare_audio_file(&inner, generation, &detail, asset).await?;
+
+    // Check and hand the file to the audio worker while holding the state lock.
+    // State-changing commands take the same lock before sending Stop, so a stale
+    // loader can never enqueue Play after a newer Stop.
+    let mut state = inner.state.lock().await;
+    if state.generation != generation || state.current.as_deref() != Some(occurrence_id) {
+        return Ok(());
+    }
+    let _ = inner.commands.send(AudioCommand::Play { generation, path });
+    state.status = "playing".to_owned();
+    state.is_playing = true;
+    state.audio_loaded = true;
+    state.position_ms = 0;
+    state.error = None;
+    state.duration_ms = duration.or(state.duration_ms);
+    let duration_for_queue = state.duration_ms;
+    let mut queue_changed = false;
+    if let Some(entry) = state
+        .queue
+        .iter_mut()
+        .find(|entry| entry.occurrence_id == occurrence_id)
+    {
+        let track = &mut entry.track;
+        if let Some(duration_ms) = duration_for_queue {
+            if track.duration_ms != Some(duration_ms) {
+                track.duration_ms = Some(duration_ms);
+                queue_changed = true;
+            }
+        }
+        if let Some(title) = detail.title.as_deref().filter(|title| !title.is_empty()) {
+            if track.title != title {
+                track.title = title.to_owned();
+                queue_changed = true;
+            }
+        }
+        if let Some(artist_id) = detail.artist_id.as_deref() {
+            if track.artist_id.as_deref() != Some(artist_id) {
+                track.artist_id = Some(artist_id.to_owned());
+                queue_changed = true;
+            }
+        }
+        if let Some(artist_name) = detail.artist_name.as_deref() {
+            if track.artist_name.as_deref() != Some(artist_name) {
+                track.artist_name = Some(artist_name.to_owned());
+                queue_changed = true;
+            }
+        }
+        if let Some(release_id) = detail.release_id.as_deref() {
+            if track.release_id.as_deref() != Some(release_id) {
+                track.release_id = Some(release_id.to_owned());
+                queue_changed = true;
+            }
+        }
+        if let Some(release_title) = detail.release_title.as_deref() {
+            if track.release_title.as_deref() != Some(release_title) {
+                track.release_title = Some(release_title.to_owned());
+                queue_changed = true;
+            }
+        }
+        if queue_changed {
+            state.queue_revision = state.queue_revision.wrapping_add(1);
+        }
+    }
+    state.attempt = Some(ActiveAttempt {
+        track_id: track_id.clone(),
+        event_id: Uuid::new_v4().to_string(),
+    });
+    let prefetch = select_next_preview(&state);
+    let persisted = if queue_changed {
+        Some(persisted_from(&state))
+    } else {
+        None
+    };
+    drop(state);
+    if let Some(persisted) = persisted {
+        let _ = inner.store.save_queue(&persisted);
+    }
+    if let Some(target_id) = prefetch {
+        let prefetch_inner = inner.clone();
+        tauri::async_runtime::spawn(async move {
+            let track_id = {
+                let state = prefetch_inner.state.lock().await;
+                state
+                    .queue
+                    .iter()
+                    .find(|entry| entry.occurrence_id == target_id)
+                    .map(|entry| entry.track.id.clone())
+            };
+            if let Some(track_id) = track_id {
+                if track_id != current_track_id(&prefetch_inner).await.unwrap_or_default() {
+                    let _ = prepare_audio_for_track(&prefetch_inner, generation, &track_id).await;
+                }
+            }
+        });
+    }
+    Ok(())
+}
+
+async fn current_track_id(inner: &Arc<PlayerInner>) -> Option<String> {
+    let state = inner.state.lock().await;
+    current_entry(&state).map(|entry| entry.track.id.clone())
+}
+
+async fn resolve_track_detail(
+    inner: &Arc<PlayerInner>,
+    track_id: &str,
+) -> Result<crate::models::TrackDetail, String> {
+    const DETAIL_TTL: Duration = Duration::from_secs(120);
+    const DETAIL_MAX: usize = 160;
+    {
+        let cache = inner.detail_cache.lock().await;
+        if let Some((detail, stored_at)) = cache.get(track_id) {
+            if stored_at.elapsed() < DETAIL_TTL {
+                return Ok(detail.clone());
+            }
+        }
+    }
+    let detail = inner.session.fetch_track_detail(track_id).await?;
+    let mut cache = inner.detail_cache.lock().await;
+    if cache.len() >= DETAIL_MAX {
+        cache.retain(|_, (_, stored_at)| stored_at.elapsed() < DETAIL_TTL);
+        if cache.len() >= DETAIL_MAX {
+            cache.clear();
+        }
+    }
+    cache.insert(track_id.to_owned(), (detail.clone(), Instant::now()));
+    Ok(detail)
+}
+
+async fn prepare_audio_for_track(
+    inner: &Arc<PlayerInner>,
+    generation: u64,
+    track_id: &str,
+) -> Result<PathBuf, String> {
+    let detail = resolve_track_detail(inner, track_id).await?;
+    let Some(asset) = detail.preferred_asset.as_ref() else {
+        return Err("This track has no playable audio file.".to_owned());
+    };
+    if !asset.playable || asset.stream_url.trim().is_empty() {
+        return Err("This track is not currently available.".to_owned());
+    }
+    prepare_audio_file(inner, generation, &detail, asset).await
+}
+
+async fn prepare_audio_file(
+    inner: &Arc<PlayerInner>,
+    generation: u64,
+    detail: &crate::models::TrackDetail,
+    asset: &crate::models::PreferredAsset,
+) -> Result<PathBuf, String> {
+    let session = inner
+        .session
+        .active()
+        .ok_or_else(|| "Sign in to your Melodee server first.".to_owned())?;
+    let mut hasher = Sha256::new();
+    hasher.update(detail.id.as_bytes());
+    hasher.update(b":");
+    if let Some(digest) = asset.digest.as_deref() {
+        hasher.update(digest.as_bytes());
+    }
+    let digest = format!("{:x}", hasher.finalize());
+    let extension = asset
+        .format
+        .as_deref()
+        .unwrap_or("mp3")
+        .chars()
+        .filter(|character| character.is_ascii_alphanumeric())
+        .collect::<String>();
+    let extension = if extension.is_empty() {
+        "mp3".to_owned()
+    } else {
+        extension.to_lowercase()
+    };
+    let file_name = format!("{}-{}.{}", detail.id, &digest[..16], extension);
+    let directory = inner.cache_dir.join("audio");
+    let _ = fs::create_dir_all(&directory);
+    let path = directory.join(&file_name);
+    if path.exists() {
+        return Ok(path);
+    }
+
+    // Singleflight per cached file. Concurrent prefetch and direct selection of
+    // the same track coordinate here; the waiter re-checks the final path after
+    // the first download finishes.
+    let lock = {
+        let mut locks = inner.download_locks.lock().await;
+        locks
+            .entry(file_name.clone())
+            .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
+            .clone()
+    };
+    let result = {
+        let _guard = lock.lock().await;
+        if tokio::fs::try_exists(&path).await.unwrap_or(false) {
+            Ok(())
+        } else {
+            download_audio_file(
+                inner, generation, &session, asset, &directory, &file_name, &path,
+            )
+            .await
+        }
+    };
+    release_download_lock(inner, &file_name, &lock).await;
+    result.map(|()| path)
+}
+
+async fn release_download_lock(
+    inner: &Arc<PlayerInner>,
+    file_name: &str,
+    lock: &Arc<tokio::sync::Mutex<()>>,
+) {
+    let mut locks = inner.download_locks.lock().await;
+    let removable = locks
+        .get(file_name)
+        .is_some_and(|existing| Arc::ptr_eq(existing, lock) && Arc::strong_count(existing) == 2);
+    if removable {
+        locks.remove(file_name);
+    }
+}
+
+async fn download_audio_file(
+    inner: &Arc<PlayerInner>,
+    generation: u64,
+    session: &ActiveSession,
+    asset: &crate::models::PreferredAsset,
+    directory: &Path,
+    file_name: &str,
+    path: &Path,
+) -> Result<(), String> {
+    let url = resolve_media_url(&session.base_url, &asset.stream_url)?;
+    let response = session
+        .http
+        .get(url)
+        .bearer_auth(&session.token)
+        .timeout(Duration::from_secs(600))
+        .send()
+        .await
+        .map_err(|error| format!("Could not stream this track: {error}"))?;
+    let status = response.status();
+    if !status.is_success() {
+        return Err(format!(
+            "The server refused to stream this track (HTTP {}).",
+            status.as_u16()
+        ));
+    }
+    if let Some(length) = response.content_length() {
+        if length > 512 * 1024 * 1024 {
+            return Err("This track file is unexpectedly large.".to_owned());
+        }
+    }
+    let partial_path = directory.join(format!("{file_name}.{}.part", Uuid::new_v4()));
+    let mut partial = PartialDownload::new(partial_path.clone());
+    let mut file = tokio::fs::File::create(&partial_path)
+        .await
+        .map_err(|error| format!("Could not prepare the audio cache: {error}"))?;
+    let mut response = response;
+    loop {
+        let chunk = response
+            .chunk()
+            .await
+            .map_err(|error| format!("The audio stream was interrupted: {error}"))?;
+        let Some(chunk) = chunk else {
+            break;
+        };
+        {
+            let state = inner.state.lock().await;
+            if state.generation != generation {
+                return Err("Playback moved on while this track was loading.".to_owned());
+            }
+        }
+        file.write_all(&chunk)
+            .await
+            .map_err(|error| format!("Could not write the audio cache: {error}"))?;
+    }
+    file.flush()
+        .await
+        .map_err(|error| format!("Could not finish writing the audio cache: {error}"))?;
+    drop(file);
+    tokio::fs::rename(&partial_path, path)
+        .await
+        .map_err(|error| format!("Could not finish caching the track: {error}"))?;
+    partial.disarm();
+    let _ = prune_audio_cache(directory, path);
+    Ok(())
+}
+
+struct PartialDownload {
+    path: PathBuf,
+    armed: bool,
+}
+
+impl PartialDownload {
+    fn new(path: PathBuf) -> Self {
+        Self { path, armed: true }
+    }
+
+    fn disarm(&mut self) {
+        self.armed = false;
+    }
+}
+
+impl Drop for PartialDownload {
+    fn drop(&mut self) {
+        if self.armed {
+            let _ = fs::remove_file(&self.path);
+        }
+    }
+}
+
+fn prune_audio_cache(directory: &Path, protected: &Path) -> std::io::Result<()> {
+    let mut files: Vec<(PathBuf, u64, SystemTime)> = Vec::new();
+    let mut total = 0u64;
+    for entry in fs::read_dir(directory)? {
+        let entry = entry?;
+        let path = entry.path();
+        if path.extension().and_then(|value| value.to_str()) == Some("part") {
+            continue;
+        }
+        if let Ok(metadata) = entry.metadata() {
+            if metadata.is_file() {
+                total += metadata.len();
+                files.push((
+                    path,
+                    metadata.len(),
+                    metadata.modified().unwrap_or(SystemTime::UNIX_EPOCH),
+                ));
+            }
+        }
+    }
+    if total <= AUDIO_CACHE_LIMIT_BYTES {
+        return Ok(());
+    }
+    files.sort_by_key(|(_, _, modified)| *modified);
+    for (path, size, _) in files {
+        if total <= AUDIO_CACHE_LIMIT_BYTES {
+            break;
+        }
+        if path == protected {
+            continue;
+        }
+        if fs::remove_file(&path).is_ok() {
+            total = total.saturating_sub(size);
+        }
+    }
+    Ok(())
+}
+
+async fn handle_natural_end(inner: &Arc<PlayerInner>, generation: u64) {
+    let (snapshot, persisted, outgoing, played_ms, next) = {
+        let mut state = inner.state.lock().await;
+        if state.generation != generation || state.current.is_none() {
+            return;
+        }
+        let outgoing = state.attempt.take();
+        let played_ms = state
+            .duration_ms
+            .unwrap_or(state.position_ms)
+            .max(state.position_ms);
+        let target = select_next(&mut state, true, false);
+        let next = if let Some(target_id) = target {
+            state.shuffle_remaining.retain(|id| id != &target_id);
+            state.current = Some(target_id.clone());
+            state.status = "loading".to_owned();
+            state.is_playing = false;
+            state.audio_loaded = false;
+            state.position_ms = 0;
+            state.duration_ms = current_entry(&state).and_then(|entry| entry.track.duration_ms);
+            state.error = None;
+            state.attempt = None;
+            state.generation = state.generation.wrapping_add(1);
+            state.queue_revision = state.queue_revision.wrapping_add(1);
+            Some((state.generation, target_id))
+        } else {
+            state.status = "ended".to_owned();
+            state.is_playing = false;
+            state.audio_loaded = false;
+            state.generation = state.generation.wrapping_add(1);
+            state.attempt = None;
+            state.position_ms = played_ms;
+            None
+        };
+        let persisted = persisted_from(&state);
+        let snapshot = snapshot_from(&state);
+        (snapshot, persisted, outgoing, played_ms, next)
+    };
+    let _ = inner.store.save_queue(&persisted);
+    if let Some(attempt) = outgoing {
+        report_attempt(inner, attempt, played_ms, "completed");
+    }
+    inner.emit(&snapshot);
+    if let Some((next_generation, target_id)) = next {
+        spawn_load(inner.clone(), next_generation, target_id);
+    }
+}
+
+fn trim_history(history: &mut Vec<String>) {
+    if history.len() > HISTORY_LIMIT {
+        let excess = history.len() - HISTORY_LIMIT;
+        history.drain(0..excess);
+    }
+}
+
+fn push_history(state: &mut PlayerState, id: String) {
+    state.history.push(id);
+    trim_history(&mut state.history);
+}
+
+fn current_entry(state: &PlayerState) -> Option<&QueueEntry> {
+    let current = state.current.as_ref()?;
+    state
+        .queue
+        .iter()
+        .find(|entry| &entry.occurrence_id == current)
+}
+
+async fn snapshot_of(inner: &Arc<PlayerInner>) -> PlayerSnapshot {
+    let snapshot = {
+        let state = inner.state.lock().await;
+        snapshot_from(&state)
+    };
+    inner.emit(&snapshot);
+    snapshot
+}
+
+fn snapshot_from(state: &PlayerState) -> PlayerSnapshot {
+    let current = current_entry(state);
+    let position = state.current.as_ref().and_then(|current| {
+        state
+            .queue
+            .iter()
+            .position(|entry| &entry.occurrence_id == current)
+    });
+    PlayerSnapshot {
+        status: state.status.clone(),
+        is_playing: state.is_playing,
+        current_occurrence_id: state.current.clone(),
+        current_track: current.map(|entry| entry.track.clone()),
+        queue_revision: state.queue_revision,
+        queue_length: state.queue.len(),
+        queue_position: position,
+        shuffle: state.shuffle,
+        repeat_mode: state.repeat_mode.clone(),
+        volume: state.volume,
+        position_ms: state.position_ms,
+        duration_ms: state.duration_ms,
+        error: state.error.clone(),
+        can_go_next: can_go_next(state),
+        can_go_previous: can_go_previous(state),
+    }
+}
+
+fn persisted_from(state: &PlayerState) -> QueuePersisted {
+    QueuePersisted {
+        account_id: state.account_id.clone(),
+        entries: state.queue.clone(),
+        current_occurrence_id: state.current.clone(),
+        shuffle: state.shuffle,
+        repeat_mode: state.repeat_mode.clone(),
+        volume: state.volume,
+        shuffle_remaining: state.shuffle_remaining.clone(),
+        history: state.history.clone(),
+        queue_revision: state.queue_revision,
+    }
+}
+
+fn can_go_next(state: &PlayerState) -> bool {
+    if state.current.is_none() {
+        return false;
+    }
+    if state.shuffle {
+        return state
+            .shuffle_remaining
+            .iter()
+            .any(|id| state.queue.iter().any(|entry| &entry.occurrence_id == id))
+            || state.repeat_mode == RepeatMode::All;
+    }
+    let index = state.current.as_ref().and_then(|current| {
+        state
+            .queue
+            .iter()
+            .position(|entry| &entry.occurrence_id == current)
+    });
+    match index {
+        Some(index) => index + 1 < state.queue.len() || state.repeat_mode == RepeatMode::All,
+        None => false,
+    }
+}
+
+fn can_go_previous(state: &PlayerState) -> bool {
+    if state
+        .history
+        .iter()
+        .any(|id| state.queue.iter().any(|entry| &entry.occurrence_id == id))
+    {
+        return true;
+    }
+    if state.shuffle {
+        return false;
+    }
+    state
+        .current
+        .as_ref()
+        .and_then(|current| {
+            state
+                .queue
+                .iter()
+                .position(|entry| &entry.occurrence_id == current)
+        })
+        .is_some_and(|index| index > 0)
+}
+
+fn select_next(state: &mut PlayerState, natural: bool, manual: bool) -> Option<String> {
+    let current = state.current.clone()?;
+    if natural && state.repeat_mode == RepeatMode::One {
+        return Some(current);
+    }
+    let target = if state.shuffle {
+        let mut picked = None;
+        while let Some(candidate) = state.shuffle_remaining.pop() {
+            if candidate == current {
+                continue;
+            }
+            if state
+                .queue
+                .iter()
+                .any(|entry| entry.occurrence_id == candidate)
+            {
+                picked = Some(candidate);
+                break;
+            }
+        }
+        if picked.is_none() && state.repeat_mode == RepeatMode::All {
+            let mut candidates: Vec<String> = state
+                .queue
+                .iter()
+                .map(|entry| entry.occurrence_id.clone())
+                .filter(|id| id != &current)
+                .collect();
+            shuffle_ids(&mut candidates);
+            picked = candidates.pop();
+            state.shuffle_remaining = candidates;
+        }
+        picked
+    } else {
+        let index = state
+            .queue
+            .iter()
+            .position(|entry| entry.occurrence_id == current)?;
+        if index + 1 < state.queue.len() {
+            Some(state.queue[index + 1].occurrence_id.clone())
+        } else if state.repeat_mode == RepeatMode::All && !state.queue.is_empty() {
+            Some(state.queue[0].occurrence_id.clone())
+        } else {
+            None
+        }
+    };
+    if let Some(next) = &target {
+        if next != &current {
+            push_history(state, current);
+        }
+    }
+    let _ = manual;
+    target
+}
+
+fn select_next_preview(state: &PlayerState) -> Option<String> {
+    let current = state.current.clone()?;
+    if state.repeat_mode == RepeatMode::One {
+        return None;
+    }
+    if state.shuffle {
+        return state.shuffle_remaining.iter().rev().find_map(|candidate| {
+            if candidate == &current {
+                None
+            } else {
+                Some(candidate.clone())
+            }
+        });
+    }
+    let index = state
+        .queue
+        .iter()
+        .position(|entry| entry.occurrence_id == current)?;
+    if index + 1 < state.queue.len() {
+        Some(state.queue[index + 1].occurrence_id.clone())
+    } else if state.repeat_mode == RepeatMode::All {
+        state.queue.first().map(|entry| entry.occurrence_id.clone())
+    } else {
+        None
+    }
+}
+
+fn select_previous(state: &mut PlayerState) -> Option<String> {
+    let current = state.current.clone()?;
+    while let Some(candidate) = state.history.pop() {
+        if candidate == current {
+            continue;
+        }
+        if state
+            .queue
+            .iter()
+            .any(|entry| entry.occurrence_id == candidate)
+        {
+            return Some(candidate);
+        }
+    }
+    if state.shuffle {
+        return None;
+    }
+    let index = state
+        .queue
+        .iter()
+        .position(|entry| entry.occurrence_id == current)?;
+    if index > 0 {
+        Some(state.queue[index - 1].occurrence_id.clone())
+    } else {
+        None
+    }
+}
+
+fn shuffled_queue_ids(queue: &[QueueEntry], current: &str) -> Vec<String> {
+    let mut ids: Vec<String> = queue
+        .iter()
+        .map(|entry| entry.occurrence_id.clone())
+        .filter(|id| id != current)
+        .collect();
+    shuffle_ids(&mut ids);
+    ids
+}
+
+fn shuffled_start(entries: &[QueueEntry]) -> Option<(String, Vec<String>)> {
+    let ids: Vec<String> = entries
+        .iter()
+        .map(|entry| entry.occurrence_id.clone())
+        .collect();
+    if ids.is_empty() {
+        return None;
+    }
+    let start_index = random_index(ids.len());
+    let start_id = ids[start_index].clone();
+    let mut remaining = ids;
+    remaining.remove(start_index);
+    shuffle_ids(&mut remaining);
+    Some((start_id, remaining))
+}
+
+fn random_index(length: usize) -> usize {
+    if length <= 1 {
+        return 0;
+    }
+    let mut hasher = RandomState::new().build_hasher();
+    hasher.write_u128(now_millis() as u128);
+    hasher.write_u32(std::process::id());
+    (hasher.finish() as usize) % length
+}
+
+fn shuffle_ids(ids: &mut [String]) {
+    let mut hasher = RandomState::new().build_hasher();
+    hasher.write_u128(now_millis() as u128);
+    hasher.write_u32(std::process::id());
+    let mut seed = hasher.finish().max(1);
+    for index in (1..ids.len()).rev() {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        let swap = (seed as usize) % (index + 1);
+        ids.swap(index, swap);
+    }
+}
+
+fn insert_ids_random(existing: &mut Vec<String>, ids: Vec<String>) {
+    for id in ids {
+        let position = {
+            let mut hasher = RandomState::new().build_hasher();
+            hasher.write_u128(now_millis() as u128);
+            hasher.write_u32(std::process::id());
+            (hasher.finish() as usize) % (existing.len() + 1)
+        };
+        existing.insert(position, id);
+    }
+}
+
+fn report_attempt(
+    inner: &Arc<PlayerInner>,
+    attempt: ActiveAttempt,
+    played_ms: i64,
+    completion: &str,
+) {
+    if played_ms <= 0 && completion != "completed" {
+        return;
+    }
+    let payload = json!({
+        "eventId": attempt.event_id,
+        "trackId": attempt.track_id,
+        "playedMs": played_ms.max(0),
+        "completion": completion,
+        "occurredAtMillis": now_millis(),
+    });
+    let Some(account_id) = inner.session.active().map(|session| session.account.id) else {
+        return;
+    };
+    if let Err(error) = inner
+        .store
+        .enqueue_outbox(&account_id, &attempt.event_id, &payload)
+    {
+        eprintln!("warning: could not queue playback report: {error}");
+        return;
+    }
+    let session = inner.session.clone();
+    tauri::async_runtime::spawn(async move {
+        session.flush_outbox().await;
+    });
+}
+
+pub fn now_millis() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as i64
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::models::QueueTrack;
+
+    fn entry(id: &str) -> QueueEntry {
+        QueueEntry {
+            occurrence_id: id.to_owned(),
+            track: QueueTrack {
+                id: format!("track-{id}"),
+                title: format!("Track {id}"),
+                artist_id: None,
+                artist_name: None,
+                release_id: None,
+                release_title: None,
+                duration_ms: Some(100_000),
+                available: Some(true),
+            },
+        }
+    }
+
+    fn state(ids: &[&str], current: &str) -> PlayerState {
+        PlayerState {
+            queue: ids.iter().map(|id| entry(id)).collect(),
+            current: Some(current.to_owned()),
+            shuffle: false,
+            repeat_mode: RepeatMode::Off,
+            volume: 0.8,
+            status: "playing".to_owned(),
+            is_playing: true,
+            audio_loaded: true,
+            position_ms: 0,
+            duration_ms: Some(100_000),
+            error: None,
+            queue_revision: 1,
+            shuffle_remaining: Vec::new(),
+            history: Vec::new(),
+            generation: 1,
+            attempt: None,
+            account_id: None,
+        }
+    }
+
+    #[test]
+    fn history_is_capped_to_the_most_recent_entries() {
+        let mut player = state(&["a"], "a");
+        for index in 0..(HISTORY_LIMIT + 25) {
+            push_history(&mut player, format!("entry-{index}"));
+        }
+        assert_eq!(player.history.len(), HISTORY_LIMIT);
+        assert_eq!(player.history.first().unwrap(), "entry-25");
+        assert_eq!(
+            player.history.last().unwrap(),
+            &format!("entry-{}", HISTORY_LIMIT + 24)
+        );
+    }
+
+    #[test]
+    fn next_advances_in_order_and_records_history() {
+        let mut queue = state(&["a", "b", "c"], "a");
+        let next = select_next(&mut queue, false, true);
+        assert_eq!(next.as_deref(), Some("b"));
+        queue.current = next;
+        assert_eq!(queue.history, vec!["a".to_owned()]);
+        let next = select_next(&mut queue, false, true);
+        assert_eq!(next.as_deref(), Some("c"));
+        queue.current = next;
+        assert_eq!(queue.history, vec!["a".to_owned(), "b".to_owned()]);
+        assert_eq!(select_next(&mut queue, false, true), None);
+    }
+
+    #[test]
+    fn repeat_all_wraps_the_queue() {
+        let mut queue = state(&["a", "b"], "b");
+        queue.repeat_mode = RepeatMode::All;
+        assert_eq!(select_next(&mut queue, false, true).as_deref(), Some("a"));
+        let mut natural = state(&["a", "b"], "b");
+        natural.repeat_mode = RepeatMode::All;
+        assert_eq!(select_next(&mut natural, true, false).as_deref(), Some("a"));
+    }
+
+    #[test]
+    fn repeat_one_only_repeats_naturally() {
+        let mut queue = state(&["a", "b"], "a");
+        queue.repeat_mode = RepeatMode::One;
+        assert_eq!(select_next(&mut queue, true, false).as_deref(), Some("a"));
+        assert_eq!(select_next(&mut queue, false, true).as_deref(), Some("b"));
+    }
+
+    #[test]
+    fn shuffle_consumes_remaining_without_duplicates() {
+        let mut queue = state(&["a", "b", "c", "d"], "a");
+        queue.shuffle = true;
+        queue.shuffle_remaining = vec!["b".to_owned(), "c".to_owned(), "d".to_owned()];
+        let first = select_next(&mut queue, false, true).unwrap();
+        let second = select_next(&mut queue, false, true).unwrap();
+        let third = select_next(&mut queue, false, true).unwrap();
+        assert_eq!(queue.shuffle_remaining.len(), 0);
+        assert_eq!(select_next(&mut queue, false, true), None);
+        let mut seen = vec![first.clone(), second.clone(), third.clone()];
+        seen.sort();
+        seen.dedup();
+        assert_eq!(seen, vec!["b".to_owned(), "c".to_owned(), "d".to_owned()]);
+    }
+
+    #[test]
+    fn previous_uses_history_before_queue_order() {
+        let mut queue = state(&["a", "b", "c"], "c");
+        queue.history = vec!["a".to_owned(), "b".to_owned()];
+        assert_eq!(select_previous(&mut queue).as_deref(), Some("b"));
+        assert_eq!(select_previous(&mut queue).as_deref(), Some("a"));
+        let mut no_history = state(&["a", "b", "c"], "b");
+        assert_eq!(select_previous(&mut no_history).as_deref(), Some("a"));
+    }
+
+    #[test]
+    fn shuffled_start_selects_a_track_and_keeps_the_rest() {
+        let entries: Vec<QueueEntry> = ["a", "b", "c", "d"].into_iter().map(entry).collect();
+        let (start, mut remaining) = shuffled_start(&entries).expect("entries exist");
+        assert!(entries.iter().any(|entry| entry.occurrence_id == start));
+        assert_eq!(remaining.len(), entries.len() - 1);
+        assert!(!remaining.iter().any(|id| id == &start));
+        let mut combined = std::mem::take(&mut remaining);
+        combined.push(start);
+        combined.sort();
+        let mut original: Vec<String> = entries
+            .iter()
+            .map(|entry| entry.occurrence_id.clone())
+            .collect();
+        original.sort();
+        assert_eq!(combined, original);
+        assert_eq!(shuffled_start(&[]), None);
+    }
+
+    #[test]
+    fn shuffle_permutation_preserves_members() {
+        let mut ids: Vec<String> = (0..100).map(|index| format!("id-{index}")).collect();
+        let original: Vec<String> = ids.clone();
+        shuffle_ids(&mut ids);
+        ids.sort();
+        let mut sorted_original = original;
+        sorted_original.sort();
+        assert_eq!(ids, sorted_original);
+    }
+}

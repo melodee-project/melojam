@@ -1,0 +1,41 @@
+{
+  "name": "melojam",
+  "private": true,
+  "version": "0.2.0",
+  "type": "module",
+  "description": "A native, art-first desktop player for the Melodee music server",
+  "license": "MIT",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "tauri": "node scripts/tauri.mjs",
+    "typecheck": "tsc --noEmit",
+    "check": "tsc --noEmit && vite build",
+    "test": "pnpm test:web && pnpm test:rust",
+    "test:web": "vitest run",
+    "test:rust": "node scripts/cargo.mjs test --manifest-path src-tauri/Cargo.toml"
+  },
+  "dependencies": {
+    "@fontsource-variable/manrope": "^5.3.2",
+    "@fontsource/instrument-serif": "^5.3.1",
+    "@tanstack/react-query": "^5.108.7",
+    "@tauri-apps/api": "^2.13.0",
+    "lucide-react": "^1.93.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router-dom": "^7.18.8",
+    "zustand": "^5.1.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "jsdom": "^31.3.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
+  },
+  "packageManager": "pnpm@12.29.0"
+}
