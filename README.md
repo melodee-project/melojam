@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="icon-source.png" width="108" alt="MeloJam icon" />
+  <img src="assets/logo/melojam-logo.svg" alt="MeloJam play-wave logo" width="132">
 </p>
 
 <h1 align="center">MeloJam</h1>
@@ -9,104 +9,108 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/home.png" alt="MeloJam home screen" width="900" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square" alt="MIT license"></a>
+  <a href="https://tauri.app/"><img src="https://img.shields.io/badge/Tauri-2-24C8DB.svg?style=flat-square" alt="Tauri 2"></a>
+  <a href="https://react.dev/"><img src="https://img.shields.io/badge/React-19-61DAFB.svg?style=flat-square" alt="React"></a>
+  <a href="https://www.rust-lang.org/"><img src="https://img.shields.io/badge/Rust-1.88%2B-DEA584.svg?style=flat-square" alt="Rust 1.88+"></a>
+  <a href="https://www.typescriptlang.org/"><img src="https://img.shields.io/badge/TypeScript-7-3178C6.svg?style=flat-square" alt="TypeScript"></a>
+  <a href="contracts/melodee-openapi-1.13.0.json"><img src="https://img.shields.io/badge/Melodee_API-1.13%2B-6B4FBB.svg?style=flat-square" alt="Melodee Native API 1.13+"></a>
 </p>
 
-MeloJam is a from-scratch Tauri 2 client for the Melodee Native API. It brings the catalog, the artwork, your playlists, your favorites and your listening history into a focused desktop app with persistent playback, a serious queue, six theme families in light and dark, and your own avatar in the room.
+<p align="center">
+  <a href="#features">Features</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#screenshots">Screenshots</a> ·
+  <a href="#architecture">Architecture</a> ·
+  <a href="#development">Development</a> ·
+  <a href="#documentation">Documentation</a>
+</p>
 
-This is version **0.2.0**. It is a working Linux-tested implementation of the player, not a finished clone of every feature in Spotify or MusicBee. The [implemented / deferred](#status-of-this-release) sections below are deliberately explicit about the line.
+<p align="center">
+  <img src="docs/assets/readme/home.webp" alt="MeloJam home screen showing the library hero, recently played row, playlists and the persistent player bar" width="1000">
+</p>
 
-## Screenshots
+MeloJam is a from-scratch Tauri 2 client for the Melodee Native API. It brings the catalog, artwork, playlists, favorites and listening history into a focused desktop app with native playback, a persistent queue, six theme families in light and dark, and the listener's own avatar.
 
-> The screenshots below predate the MeloJam rename and still show the previous sidebar lockup.
+This is version **0.2.0**. It is a working, Linux-tested implementation of the player, not a finished clone of every music-player feature. The [Status and limitations](#status-and-limitations) section spells out what is in place and what is not.
 
-| Now playing with track feedback | Release feedback |
-| --- | --- |
-| ![Expanded Now Playing with like, dislike and rating controls](docs/images/now-playing.png) | ![Release with like, dislike and rating controls](docs/images/feedback.png) |
-| **Theme room** | **A 500-song playlist** |
-| ![Theme selection in light mode](docs/images/themes.png) | ![A 500-track playlist with the player bar visible](docs/images/playlist.png) |
-| **Smart-playlist counts** | **Smart-playlist results** |
-| ![Playlists page showing evaluated counts for dynamic playlists](docs/images/smart-playlists.png) | ![Evaluated smart-playlist tracks with artist and release context](docs/images/smart-playlist.png) |
-
-## What is here
+## Features
 
 ### Your server, without the browser
 
-- Connect to any Melodee 1.13+ server.
-- Sign in with Melodee's browser-approved device authorization flow. The app opens the real Auth UI, you approve a short code, and the player receives a scoped credential.
-- Requests exactly the listener scopes it needs: `catalog.read`, `catalog.favorite.write`, `playback.report`, `listener.read`, `listener.write`.
-- The session credential lives in the operating system credential store and never enters the webview, a URL or a log.
-- Sessions are restored automatically after relaunch. Signing out revokes the credential and clears the active player from memory; saved queues are scoped to the account that created them.
-- Private CA files are supported per server profile. Certificate verification is never disabled.
+- Connect to any Melodee **1.13+** server in the 1.x line.
+- Sign in with Melodee's browser-approved device authorization flow. The app opens the server's Auth UI, you approve a short code, and the player receives a scoped credential.
+- Request only the listener scopes it needs: `catalog.read`, `catalog.favorite.write`, `playback.report`, `listener.read`, `listener.write`.
+- Store the session credential in the OS credential store. It never enters the webview, a URL or a log.
+- Restore sessions after relaunch. Signing out revokes the credential and clears the active player; saved queues stay scoped to the account that created them.
+- Support private CA files per server profile while keeping certificate verification on.
 
 ### Browse and find
 
-- **Home** with a live library hero, recently played, randomized picks and favorite records/artists.
+- **Home** with a live library hero, recently played, randomized picks, and favorite releases and artists.
 - **Search** across artists, releases and tracks with type tabs and cursor-paged results.
 - **Library** for artists, releases and tracks, with cursor-paged loading and sortable track lists.
 - **Artist** and **Release** detail pages with large artwork, metadata and playable track lists.
-- **Favorites** for tracks, albums and artists, with optimistic heart toggles that roll back if the server refuses the change.
-- **Like, dislike and rate** tracks, releases and artists. Like uses the existing favorites state; tracks and releases can also be rated from one to five stars. These are independent account-scoped facts, so marking a dislike does not silently erase a rating or a like, and clearing a rating leaves both untouched.
+- **Favorites** for tracks, releases and artists, with optimistic heart toggles that roll back when the server refuses a change.
+- **Like and dislike** tracks, releases and artists, and **rate** tracks and releases from one to five stars. Likes use the favorites state. These are independent, account-scoped facts, so a dislike does not erase a rating or a like, and clearing a rating leaves both untouched.
 - **History & stats** with qualified play totals, listening time, active days, top artists/releases and a 30-day rhythm chart.
-- Custom artwork for artists, releases, tracks and playlists is fetched with your authenticated session, resized locally, cached on disk and displayed lazily.
-- Missing images fall back to a deliberately designed placeholder rather than a broken image.
+- Custom artwork for artists, releases, tracks and playlists is fetched with your authenticated session, resized locally, cached on disk and displayed lazily. Missing images fall back to a designed placeholder rather than a broken image.
 
-### Actually play music
+### Play and control the queue
 
 - Native Rust audio playback (CPAL + Symphonia via Rodio), not an `<audio>` tag.
-- Current track is downloaded through the authenticated API into a bounded disk cache; only the current and next tracks are fetched ahead. A manifest for a 500-song playlist never becomes 500 downloads.
-- Track details and media are resolved just in time, so a large playlist starts immediately.
+- The current track is downloaded through the authenticated API into a bounded disk cache; only the current and next tracks are fetched ahead. A 500-song playlist never becomes 500 downloads.
+- Track details and media resolve just in time, so a large playlist starts immediately.
 - Play/pause, previous/next, seek, volume and mute.
-- Queue as occurrences, with duplicate tracks allowed.
-- Shuffle and repeat off / all / one.
+- Queue entries are occurrences, so duplicate tracks are allowed. Shuffle and repeat support off, all and one.
 - Space toggles playback when focus is not in a form control.
-- Automatic next-track transition with the next track already prefetched.
-- Playback failures (unavailable media, no audio device, network loss) become visible, recoverable errors instead of a silent dead player.
+- Automatic next-track transitions use a prefetched next track. This is not advertised as sample-accurate gapless playback.
+- Playback failures (unavailable media, no audio device, network loss) surface as visible, recoverable errors instead of a silent dead player.
 - Completed and skipped listening events go through a durable, account-scoped outbox to `POST /api/v1/plays`; Melodee's qualification policy decides what enters history.
-- Rate, like or dislike the current track without leaving the expanded Now Playing view. Track rows expose the same controls in their actions menu, wherever the row appears.
+- Rate, like or dislike the current track from the expanded Now Playing view. Track rows expose the same controls in their actions menu, wherever the row appears.
 
-### Keep and shape a collection
+### Playlists
 
 - Create, rename, describe and change the visibility of static playlists.
-- Add tracks by searching from a playlist, or from **Add to playlist** on any track.
-- Reorder playlist entries by drag handle or accessible up/down buttons; remove entries; delete playlists with confirmation.
+- Add tracks from search inside a playlist or from **Add to playlist** on any track.
+- Reorder entries by drag handle or accessible up/down buttons, remove entries, and delete playlists with confirmation.
 - Bulk writes use Melodee's idempotent import endpoint.
-- Revision-guarded writes; a stale revision becomes a visible conflict and the playlist view refreshes instead of overwriting another change.
-- Unavailable entries stay visible and clearly marked.
-- Playlist metadata follows the server's revision model.
-- Create **smart playlists** with MQL/1 starter templates, a field picker backed by the server's registry, server-side validation and a live match preview. Each definition has an explicit result order and a 1–1000-song cap.
-- Smart-playlist cards, the sidebar and detail pages show the real evaluated item count for the current listener. Counts come from short-lived server evaluations, not the always-zero stored entry count.
+- Revision-guarded writes turn a stale revision into a visible conflict and refresh the playlist instead of overwriting another change.
+- Unavailable entries stay visible and clearly marked. Playlist metadata follows the server's revision model.
+
+### Smart playlists
+
+- Create smart playlists with MQL/1 starter templates, a field picker backed by the server's registry, server-side validation and a live match preview. Each definition has an explicit result order and a 1–1000-song cap.
+- Playlist cards, the sidebar and detail pages show the real evaluated item count for the current listener. Counts come from short-lived server evaluations, not the always-zero stored entry count.
 - Open a smart playlist to evaluate and play or shuffle its ordered results, start a new shuffle or refresh membership, edit its rule, deactivate and reactivate it, or delete it. Inactive definitions remain visible so they can be reactivated.
 - Results include artist and release names from the ordered evaluation snapshot. Legacy dynamic definitions remain readable in title order and can be upgraded by saving an explicit policy.
 
 ### Make it yours
 
-- Six authored themes: **Graphite, Tide, Ember, Iris, Moss, Paper**.
-- Each theme has a light and a dark palette, with System / Light / Dark mode selection.
-- Comfortable or compact density.
-- Optional ambient artwork wash in Now Playing and page heroes.
-- A dedicated theme preview grid in Settings.
-- The current user's custom avatar appears in the sidebar account card, on Home as a greeting portrait, on the expanded Now Playing view, in Settings, and on action-feedback toasts such as "Added to favorites".
-- Avatar revision refreshes from `/api/v1/auth/principal`; the avatar cache is keyed by revision.
-
-### In the system tray
-
-<p><img src="assets/logo/melojam-logo.png" width="116" alt="MeloJam tray logo" /></p>
-
-The MeloJam play-wave badge is the tray icon and the in-app brand mark. It keeps the Melodee reference's dark disc, rainbow rim, diagonal mesh and seven neon bars, then turns the bars into a play triangle. The sidebar, connect screen, splash screen and idle player use the same mark in a circular container. The tray menu can bring the window back or quit the player. The vector source is at [assets/logo/melojam-logo.svg](assets/logo/melojam-logo.svg).
+- Six authored themes: **Graphite, Tide, Ember, Iris, Moss, Paper**, each with a light and a dark palette. Mode selection supports System, Light and Dark.
+- Comfortable or compact density, an optional ambient artwork wash in Now Playing and page heroes, and a dedicated theme preview grid in Settings.
+- The current user's custom avatar appears in the sidebar account card, on Home as a greeting portrait, on the expanded Now Playing view, in Settings, and on action-feedback toasts such as "Added to favorites". Avatar state refreshes from `/api/v1/auth/principal`, and the avatar cache is keyed by revision.
+- The MeloJam play-wave badge is the tray icon and the in-app brand mark. The tray menu offers Show and Quit. The vector source is at [assets/logo/melojam-logo.svg](assets/logo/melojam-logo.svg).
 
 ### Built to stay responsive
 
 - The queue lives in Rust, not in React state. The frontend hydrates once and then listens for lightweight `player:state` events from the Rust core, fetching the 500-entry queue only when its revision changes.
 - Lists use `content-visibility` and lazy artwork loading; the 500-row playlist page does not fire 500 image requests.
 - Audio is decoded from disk, never held as a decoded PCM array for the whole queue.
-- The playback cache is pruned to 2 GiB.
-- The image cache is bounded in memory and on disk (256 MiB) and can be cleared from Settings. Local resizing avoids re-fetching artwork between sessions.
-- Smart-playlist counts are cached, evaluation sessions are serialized and canceled after reading, and legacy definitions are bounded to ten result pages while counting.
+- The playback cache is pruned to 2 GiB. The image cache is bounded in memory and on disk (256 MiB) and can be cleared from Settings.
+- Smart-playlist count jobs are serialized and cached, evaluation sessions are canceled after reading, and legacy definitions are bounded to ten result pages while counting.
 
-## Status of this release
+## Status and limitations
 
-**Validated on Linux** against a local Melodee 1.13.0 stack, using the dedicated `Player Test` account and a 500-entry playlist created from 500 unique catalog tracks. The evidence is in [docs/VALIDATION.md](docs/VALIDATION.md).
+**Validated on Linux** against a local Melodee 1.13.0 stack, using a dedicated non-admin `Player Test` account and a 500-entry playlist built from 500 unique catalog tracks. The exact checks and measured results are in [docs/VALIDATION.md](docs/VALIDATION.md).
+
+| Platform | Status |
+| --- | --- |
+| Linux | Validated in the 0.2.0 development pass |
+| macOS | Tauri target and CI checks configured; runtime not validated in this record |
+| Windows | Tauri target and CI checks configured; runtime not validated in this record |
+
+The [CI workflow](.github/workflows/ci.yml) runs type-checking, frontend tests, the web build, Rust formatting, clippy and Rust tests on Ubuntu, Windows and macOS. It does not build packaged installers or sign artifacts.
 
 **Not yet implemented or not yet qualified**
 
@@ -115,7 +119,7 @@ The MeloJam play-wave badge is the tray icon and the in-app brand mark. It keeps
 - Concert-specific metadata authoring; concert playlists with existing tracks are displayed and played read-only.
 - Offline downloads beyond the transparent playback cache.
 - OS-level media-session integration, playback controls in the tray and a mini-player window. The tray currently offers Show and Quit.
-- Windows and macOS are target platforms and the repository includes the Tauri configuration and platform icons, but this release has not been run on those operating systems. The CI workflow provides cross-platform build checks once run on GitHub.
+- Signed installers, and packaged builds validated on Windows and macOS. The repository contains the target configuration and platform icons, but this release was only exercised on Linux. See the verification record for what was and was not exercised.
 
 ## Requirements
 
@@ -123,29 +127,35 @@ The MeloJam play-wave badge is the tray icon and the in-app brand mark. It keeps
 
 - Melodee API **1.13 or newer in the 1.x line**.
 - The browser Auth UI with the device approval page (`/auth/device`).
-- MeloJam's public client ID, `melojam`, must be allowed by the server's device authorization configuration. This is an operator setting, not a server code change. For example, set:
+- MeloJam's default device client ID, `melojam`, must be allowed by the server's device authorization configuration. This is an operator setting, not a server code change. For example, set:
 
   ```sh
   MELODEE_DEVICE_CLIENT_IDS=melodee-cli,meloamp,melodee-android,melodee-player,melojam
   ```
 
-  The allowlist must include the existing clients you want to keep, since setting the variable replaces the default extras. The player shows the server's rejection clearly if the client ID is not allowed.
+  Setting the variable replaces the default extras, so include the existing clients you want to keep. The player shows the server's rejection clearly if the client ID is not allowed.
 - A Melodee account with access to that server. Authentication itself (magic link, passkey, recovery, Google linking) happens in the browser Auth UI; the player does not collect passwords.
 - If the server uses a private CA, keep its certificate file somewhere the app can read and paste the path into **Advanced connection options**. The app adds it as a trusted root for that server only.
 
-### Desktop build host
+### Build host
 
 - Node.js 24+ and pnpm 12+.
 - Rust 1.88+ with Cargo.
-- Tauri 2 prerequisites for your platform.
-  - Fedora: `sudo dnf install webkit2gtk4.1-devel gtk3-devel libsoup3-devel javascriptcoregtk4.1-devel alsa-lib-devel libsecret-devel openssl-devel librsvg2-devel libappindicator-gtk3-devel`
-  - Debian/Ubuntu: `sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libasound2-dev libsecret-1-dev libssl-dev librsvg2-dev libayatana-appindicator3-dev patchelf`
-  - macOS: Xcode Command Line Tools.
-  - Windows: Microsoft C++ Build Tools and WebView2 (present on Windows 11).
-  - Linux tray icon: the player uses the AppIndicator runtime. The Fedora/Debian packages above include it. Without it, the app still starts and logs a warning in place of the tray icon.
+- Tauri 2 prerequisites for your platform:
+
+  | Platform | Prerequisites |
+  | --- | --- |
+  | Fedora | `sudo dnf install webkit2gtk4.1-devel gtk3-devel libsoup3-devel javascriptcoregtk4.1-devel alsa-lib-devel libsecret-devel openssl-devel librsvg2-devel libappindicator-gtk3-devel` |
+  | Debian / Ubuntu | `sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libasound2-dev libsecret-1-dev libssl-dev librsvg2-dev libayatana-appindicator3-dev patchelf` |
+  | macOS | Xcode Command Line Tools |
+  | Windows | Microsoft C++ Build Tools and WebView2 (present on Windows 11) |
+
+- Linux tray icon: the player uses the AppIndicator runtime. The Fedora and Debian packages above include it; without it, the app still starts and logs a warning in place of the tray icon.
 - Audio output through the host OS. Tests do not require an audio device.
 
-## Run it
+## Quick start
+
+MeloJam is built from source; this repository does not publish packaged installers or releases yet.
 
 ```sh
 pnpm install
@@ -158,7 +168,7 @@ On first launch:
 2. If needed, open **Advanced connection options** and paste the path to your server's CA certificate.
 3. Select **Connect & sign in**. MeloJam opens the server's `/auth/device` page in your browser.
 4. Sign in there and approve the displayed code.
-5. The app switches to Home and the session is stored in your OS credential store.
+5. The app switches to Home and stores the session in your OS credential store.
 
 ### Production build
 
@@ -169,22 +179,23 @@ pnpm tauri build
 
 This produces the platform bundles under `src-tauri/target/release/bundle/`. Building installers requires the normal platform toolchains. Code signing and notarization are not configured in this repository; signed distribution requires your own certificates.
 
-### Useful commands
+## Screenshots
 
-| Command | What it does |
+These images were captured from the running 0.2.0 Tauri window on Linux, connected to the local Melodee development stack with a disposable test account.
+
+<p align="center">
+  <img src="docs/assets/readme/tour.gif" alt="Animated tour of MeloJam: Home, Now Playing, a 500-song playlist and a smart playlist" width="1000">
+</p>
+
+<p align="center"><em>Home → Now Playing → a 500-song playlist → a smart playlist.</em></p>
+
+| Now playing | Release feedback |
 | --- | --- |
-| `pnpm dev` | Vite dev server on port 1420 |
-| `pnpm typecheck` | TypeScript checking |
-| `pnpm build` | Type-check and build the web bundle |
-| `pnpm tauri dev` | Run the desktop app against Vite |
-| `pnpm tauri build` | Build release bundles |
-| `pnpm test:web` | Run frontend unit tests with Vitest |
-| `pnpm test` | Run frontend and Rust tests |
-| `pnpm test:rust` | Run Rust unit tests in `src-tauri` |
-
-## Local development
-
-Local Melodee setup, the disposable test listener, the custom development CA and this host's build environment are documented in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+| ![Expanded Now Playing view with track artwork, playback controls, queue and track feedback](docs/assets/readme/now-playing.webp) | ![Release page with like, dislike and 4-of-5 star rating controls](docs/assets/readme/release-feedback.webp) |
+| **The theme room** | **A 500-song playlist** |
+| ![Theme room in light mode with all six palette families and mode selection](docs/assets/readme/themes.webp) | ![Marathon Test 500 playlist with 500 songs and persistent player bar](docs/assets/readme/playlist-500.webp) |
+| **Smart-playlist counts** | **Smart-playlist results** |
+| ![Playlists page with evaluated song counts for smart playlists and the sidebar](docs/assets/readme/smart-playlists.webp) | ![Smart playlist detail showing the query policy, song cap, and evaluated tracks with artist and release context](docs/assets/readme/smart-playlist.webp) |
 
 ## Architecture
 
@@ -207,7 +218,14 @@ Tauri 2 Rust core
 - **All network access is in Rust.** The webview never holds a bearer token, and images and audio are fetched through the core.
 - **The server is the source of truth** for catalog, favorites, playlist content, listener history and statistics. Local storage exists for queue continuity, caches and retryable outbox entries.
 - **The queue is independent of pages.** Navigating from a 500-track playlist to Search does not disturb playback or load 500 track details.
-- **Themes are semantic tokens.** Components read `--bg`, `--surface`, `--accent`, etc.; each theme + mode combination supplies a complete palette, so a new theme does not require component changes.
+- **Themes are semantic tokens.** Components read `--bg`, `--surface`, `--accent`, etc.; each theme and mode combination supplies a complete palette, so a new theme does not require component changes.
+
+### Technology stack
+
+- **Desktop shell:** Tauri 2, Rust 1.88+, WebKit/WebView2
+- **Frontend:** React, TypeScript, Vite, TanStack Query, Zustand, React Router
+- **Audio and storage:** Rodio (CPAL + Symphonia), `reqwest` with rustls, SQLite via `rusqlite`, platform keyring
+- **Tests:** Vitest for the frontend; Rust's built-in test runner for the core
 
 ### Repository layout
 
@@ -226,7 +244,11 @@ src-tauri/src/               Rust core
   store.rs                   SQLite settings, queue, outbox
   models.rs                  shared wire types
 contracts/                   pinned OpenAPI 1.13.0 artifact
-docs/                        validation and development notes
+docs/
+  DEVELOPMENT.md             local stack, test account, build environment, WebDriver loop, API notes
+  VALIDATION.md              verification record and unverified areas
+  assets/readme/             screenshots and demo GIF used by this README
+  images/                    earlier verification screenshots
 assets/logo/                 MeloJam tray mark (SVG and PNG)
 assets/                      development fixtures
 ```
@@ -241,11 +263,37 @@ assets/                      development fixtures
 - The webview runs under a restrictive CSP and cannot fetch the server directly.
 - No listening data is sent anywhere except the Melodee server you configured. Local files are limited to settings, queue/cache state and the retryable play outbox.
 
-## Development notes
+## Development
 
-- The build on this machine runs with user-local extracted development headers because root was not available for system package installation. The exact environment is recorded in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
-- Rust unit tests cover server-origin/TLS and API-path validation, API version gates, queue scheduling, repeat/shuffle rules, shuffled starts, the history cap, account-scoped SQLite queues, outbox retry limits, aspect-ratio-preserving artwork resizing and the embedded tray icon asset. Frontend Vitest tests cover formatting, the media cache, theme parsing, API helpers, dynamic count formatting, MQL diagnostics, evaluation snapshot enrichment and legacy evaluation fallback.
-- Live verification was performed through WebDriver against the actual Tauri window; the checks and measured 500-track results are in [docs/VALIDATION.md](docs/VALIDATION.md).
+Local Melodee setup, the disposable test listener, the custom development CA, the build-host environment and the WebDriver verification loop are documented in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). The [package scripts](scripts/) wrap the Tauri CLI and Cargo so a host-local dependency tree is picked up automatically.
+
+| Command | What it does |
+| --- | --- |
+| `pnpm dev` | Vite dev server on port 1420 |
+| `pnpm typecheck` | TypeScript checking |
+| `pnpm build` | Type-check and build the web bundle |
+| `pnpm tauri dev` | Run the desktop app against Vite |
+| `pnpm tauri build` | Build release bundles |
+| `pnpm test:web` | Run frontend unit tests with Vitest |
+| `pnpm test` | Run frontend and Rust tests |
+| `pnpm test:rust` | Run Rust unit tests in `src-tauri` |
+
+The [CI workflow](.github/workflows/ci.yml) runs type-checking, frontend tests, the web build, Rust formatting, clippy and Rust tests on Ubuntu, Windows and macOS. It does not build packaged installers or sign artifacts.
+
+Rust tests cover server-origin/TLS and API-path validation, API version gates, queue scheduling, repeat/shuffle rules, shuffled starts, the history cap, account-scoped SQLite queues, outbox retry limits, aspect-ratio-preserving artwork resizing and the embedded tray icon asset. Frontend Vitest tests cover formatting, the media cache, theme parsing, API helpers, dynamic count formatting, MQL diagnostics, evaluation snapshot enrichment and legacy evaluation fallback. The live WebDriver checks and measured 500-track results are in [docs/VALIDATION.md](docs/VALIDATION.md).
+
+## Documentation
+
+- [Development notes](docs/DEVELOPMENT.md): local Melodee stack, test account, build-host workaround, WebDriver loop and API notes.
+- [Verification record](docs/VALIDATION.md): automated checks, end-to-end checks, production smoke and unverified areas.
+- [Pinned Melodee OpenAPI contract](contracts/melodee-openapi-1.13.0.json): the API shape MeloJam targets.
+- [Brand vector](assets/logo/melojam-logo.svg): the play-wave mark used by the app and tray icon.
+
+## Contributing and support
+
+There is no formal contribution guide yet. For questions and design conversations, use [GitHub Discussions](https://github.com/melodee-project/melojam/discussions). If you are changing code, run the checks in [Development](#development) and describe the verification in your pull request.
+
+Development is supported through [Ko-fi](https://ko-fi.com/sphildreth) (also listed in [.github/FUNDING.yml](.github/FUNDING.yml)). Please keep server origins, credentials, CA material and library contents out of discussion posts.
 
 ## License
 
