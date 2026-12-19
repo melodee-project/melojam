@@ -49,7 +49,7 @@ This is version **2026.12.1**. It is a working, Linux-tested implementation of t
 
 - **Home** with a live library hero, recently played, randomized picks, and favorite releases and artists.
 - **Search** across artists, releases and tracks with type tabs and cursor-paged results.
-- **Library** for artists, releases and tracks, with cursor-paged loading and sortable track lists.
+- **Library** for artists, releases and tracks, with cursor-paged loading, newest-first artists and releases, and sortable track lists.
 - **Artist** and **Release** detail pages with large artwork, metadata and playable track lists.
 - **Favorites** for tracks, releases and artists, with optimistic heart toggles that roll back when the server refuses a change.
 - **Like and dislike** tracks, releases and artists, and **rate** tracks and releases from one to five stars. Likes use the favorites state. These are independent, account-scoped facts, so a dislike does not erase a rating or a like, and clearing a rating leaves both untouched.

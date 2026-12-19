@@ -157,11 +157,29 @@ export const media = {
   clearImageCache: () => invoke<void>("clear_image_cache"),
 };
 
+export type CatalogDirection = "asc" | "desc";
+export type ArtistSort = "artist" | "created";
+export type ReleaseSort = "mainArtist" | "release" | "originalYear" | "created" | "updated";
+
 export const catalogApi = {
-  artists: (cursor?: string | null, limit = 48) =>
-    api.get<Page<Artist>>(`/api/v1/artists${query({ limit, cursor })}`),
-  releases: (cursor?: string | null, limit = 48) =>
-    api.get<Page<Release>>(`/api/v1/releases${query({ limit, cursor })}`),
+  artists: (
+    cursor?: string | null,
+    limit = 48,
+    sort?: ArtistSort,
+    direction?: CatalogDirection,
+  ) =>
+    api.get<Page<Artist>>(
+      `/api/v1/artists${query({ limit, cursor, sort, direction })}`,
+    ),
+  releases: (
+    cursor?: string | null,
+    limit = 48,
+    sort?: ReleaseSort,
+    direction?: CatalogDirection,
+  ) =>
+    api.get<Page<Release>>(
+      `/api/v1/releases${query({ limit, cursor, sort, direction })}`,
+    ),
   tracks: (params: {
     cursor?: string | null;
     limit?: number;

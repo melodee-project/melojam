@@ -31,14 +31,14 @@ export function LibraryPage() {
 
   const artists = useInfiniteQuery({
     queryKey: ["library", "artists"],
-    queryFn: ({ pageParam }) => catalogApi.artists(pageParam, 60),
+    queryFn: ({ pageParam }) => catalogApi.artists(pageParam, 60, "created", "desc"),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
     enabled: tab === "artists",
   });
   const releases = useInfiniteQuery({
     queryKey: ["library", "releases"],
-    queryFn: ({ pageParam }) => catalogApi.releases(pageParam, 60),
+    queryFn: ({ pageParam }) => catalogApi.releases(pageParam, 60, "updated", "desc"),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
     enabled: tab === "releases",

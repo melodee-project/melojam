@@ -13,6 +13,10 @@ export type Track = {
 export type Artist = {
   id: string;
   name: string;
+  /** Epoch milliseconds when the Artist record was added to the catalog. */
+  createdAtMillis?: number;
+  /** Epoch milliseconds when the Artist record was last updated. */
+  updatedAtMillis?: number;
 };
 
 export type Release = {
@@ -23,6 +27,10 @@ export type Release = {
   originalYear: number;
   revision: number;
   mainArtist: Artist;
+  /** Epoch milliseconds when the Release record was added to the catalog. */
+  createdAtMillis?: number;
+  /** Epoch milliseconds when the Release record was last updated. */
+  updatedAtMillis?: number;
 };
 
 export type Page<T> = {

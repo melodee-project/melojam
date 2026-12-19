@@ -10,6 +10,9 @@ versions were not tagged or published.
 
 ## [Unreleased]
 
+### Changed
+- **Library** → **Releases** now shows the most recently updated Releases first and **Library** → **Artists** shows the newest Artists added to the catalog first. The lists use the server's catalog `sort`/`direction` parameters and sorted cursors (Melodee ADR-0016); servers without those additive parameters keep their previous order.
+
 ## [2026.12.1] - 2026-12-18
 
 ### Added
