@@ -278,6 +278,17 @@ Local Melodee setup, the disposable test listener, the custom development CA, th
 | `pnpm test` | Run frontend and Rust tests |
 | `pnpm test:rust` | Run Rust unit tests in `src-tauri` |
 
+Run all local pre-push gates with:
+
+```sh
+python3 scripts/do-prechecks.py          # everything
+python3 scripts/do-prechecks.py --fast   # skip tests and the web build
+python3 scripts/do-prechecks.py --list   # show the gate sequence
+python3 scripts/do-prechecks.py --audit  # include pnpm audit (network)
+```
+
+The gates run whitespace and repository hygiene checks, then the same frontend type-check, tests and build plus Rust formatting, clippy and tests as CI. Formatting is checked, not fixed.
+
 The [CI workflow](.github/workflows/ci.yml) runs type-checking, frontend tests, the web build, Rust formatting, clippy and Rust tests on Ubuntu, Windows and macOS. It does not build packaged installers or sign artifacts.
 
 Rust tests cover server-origin/TLS and API-path validation, API version gates, queue scheduling, repeat/shuffle rules, shuffled starts, the history cap, account-scoped SQLite queues, outbox retry limits, aspect-ratio-preserving artwork resizing and the embedded tray icon asset. Frontend Vitest tests cover formatting, the media cache, theme parsing, API helpers, dynamic count formatting, MQL diagnostics, evaluation snapshot enrichment and legacy evaluation fallback. The live WebDriver checks and measured 500-track results are in [docs/VALIDATION.md](docs/VALIDATION.md).
@@ -291,7 +302,7 @@ Rust tests cover server-origin/TLS and API-path validation, API version gates, q
 
 ## Contributing and support
 
-There is no formal contribution guide yet. For questions and design conversations, use [GitHub Discussions](https://github.com/melodee-project/melojam/discussions). If you are changing code, run the checks in [Development](#development) and describe the verification in your pull request.
+There is no formal contribution guide yet. For questions and design conversations, use [GitHub Discussions](https://github.com/melodee-project/melojam/discussions). If you are changing code, run `python3 scripts/do-prechecks.py` and describe the verification in your pull request.
 
 Development is supported through [Ko-fi](https://ko-fi.com/sphildreth) (also listed in [.github/FUNDING.yml](.github/FUNDING.yml)). Please keep server origins, credentials, CA material and library contents out of discussion posts.
 

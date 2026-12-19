@@ -93,6 +93,23 @@ A WebDriver session with `"tauri:options": {"application": ".../src-tauri/target
 
 Device approval during automated checks was done with Melodee's public HTTP flow: request a magic link for the test account, read it from Mailpit, confirm it with no browser headers to obtain an interactive session, then approve the player's pending user code. The actual browser path was also opened by the app via the system browser; the approval page is served by the same Auth UI at `/auth/device`.
 
+## Pre-push checks
+
+Run the local gates from the repository root before pushing:
+
+```sh
+python3 scripts/do-prechecks.py          # everything
+python3 scripts/do-prechecks.py --fast   # skip frontend tests, web build and Rust tests
+python3 scripts/do-prechecks.py --list   # show the gate sequence
+python3 scripts/do-prechecks.py --audit  # also run pnpm audit (network)
+```
+
+The script requires Python 3.9+, Git, Node 24+, pnpm 12+ and Rust 1.88+. It
+checks that `node_modules` is installed, then runs whitespace and repository
+hygiene checks, the frontend type-check, Vitest suite and web production build,
+and Rust formatting, clippy and tests. Checks stop at the first failure; Rust
+formatting and whitespace are checked, not fixed.
+
 ## API notes discovered during implementation
 
 - Device-grant credentials can read `/api/v1/auth/principal` but are refused by `/api/v1/profile`, `/api/v1/auth/preferences` and other interactive-only routes. The app therefore uses `/auth/principal` for display name and avatar revision and the native listener endpoints for everything else.
