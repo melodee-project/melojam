@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="logo-title logo-desc">
+  <title id="logo-title">MeloJam</title>
+  <desc id="logo-desc">A dark circular badge with a rainbow rim containing a play triangle made of seven neon equalizer bars.</desc>
+  <defs>
+    <radialGradient id="disc" cx="50%" cy="42%" r="68%">
+      <stop offset="0%" stop-color="#152531"/>
+      <stop offset="52%" stop-color="#0b151e"/>
+      <stop offset="100%" stop-color="#050a0f"/>
+    </radialGradient>
+    <radialGradient id="ambient" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#33d8c0" stop-opacity="0.16"/>
+      <stop offset="55%" stop-color="#6279ff" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ring" x1="70" y1="512" x2="954" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0.0%" stop-color="#ff3fa6"/>
+<stop offset="17.0%" stop-color="#fb5b6a"/>
+<stop offset="32.0%" stop-color="#fd7f12"/>
+<stop offset="47.0%" stop-color="#f2df20"/>
+<stop offset="63.0%" stop-color="#10dec1"/>
+<stop offset="79.0%" stop-color="#47b2f1"/>
+<stop offset="95.0%" stop-color="#8f70fa"/>
+    </linearGradient>
+    <linearGradient id="mark" x1="300" y1="0" x2="840" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0.0%" stop-color="#ff3fa6"/>
+<stop offset="17.0%" stop-color="#fb5b6a"/>
+<stop offset="32.0%" stop-color="#fd7f12"/>
+<stop offset="47.0%" stop-color="#f2df20"/>
+<stop offset="63.0%" stop-color="#10dec1"/>
+<stop offset="79.0%" stop-color="#47b2f1"/>
+<stop offset="95.0%" stop-color="#8f70fa"/>
+    </linearGradient>
+    <linearGradient id="sheen" x1="0" y1="170" x2="0" y2="854" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.23"/>
+      <stop offset="38%" stop-color="#ffffff" stop-opacity="0.03"/>
+      <stop offset="65%" stop-color="#000000" stop-opacity="0.00"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.30"/>
+    </linearGradient>
+    <filter id="ringGlow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="17"/>
+    </filter>
+    <filter id="markGlow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="24"/>
+    </filter>
+    
+    <pattern id="mesh" width="22" height="22" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <circle cx="5.5" cy="5.5" r="1.5" fill="#9fb7cd" fill-opacity="0.15"/>
+      <circle cx="16.5" cy="16.5" r="1.5" fill="#9fb7cd" fill-opacity="0.10"/>
+    </pattern>
+    <pattern id="fine" width="22" height="22" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <path d="M0 22 L22 0" stroke="#9fb7cd" stroke-width="1" stroke-opacity="0.055"/>
+      <path d="M0 0 L22 22" stroke="#9fb7cd" stroke-width="1" stroke-opacity="0.035"/>
+    </pattern>
+    
+    <mask id="playmask" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+      <path d="M 360.83 208.52 Q 300.00 170.00 300.00 242.00 L 300.00 782.00 Q 300.00 854.00 360.83 815.48 L 779.17 550.52 Q 840.00 512.00 779.17 473.48 Z" fill="#fff"/>
+      <rect x="361.7" y="100" width="18" height="824" rx="9.0" fill="#000"/>
+      <rect x="441.4" y="100" width="18" height="824" rx="9.0" fill="#000"/>
+      <rect x="521.1" y="100" width="18" height="824" rx="9.0" fill="#000"/>
+      <rect x="600.9" y="100" width="18" height="824" rx="9.0" fill="#000"/>
+      <rect x="680.6" y="100" width="18" height="824" rx="9.0" fill="#000"/>
+      <rect x="760.3" y="100" width="18" height="824" rx="9.0" fill="#000"/>
+    </mask>
+  </defs>
+
+  <!-- badge shell -->
+  <circle cx="512" cy="512" r="500" fill="#05080d"/>
+  <circle cx="512" cy="512" r="500" fill="none" stroke="#242b35" stroke-width="3"/>
+  <circle cx="512" cy="512" r="465" fill="none" stroke="url(#ring)" stroke-width="44" opacity="0.18" filter="url(#ringGlow)"/>
+  <circle cx="512" cy="512" r="465" fill="none" stroke="url(#ring)" stroke-width="28"/>
+  <circle cx="512" cy="512" r="448" fill="url(#disc)"/>
+  <circle cx="512" cy="512" r="450" fill="url(#mesh)"/>
+  <circle cx="512" cy="512" r="450" fill="url(#fine)"/>
+  <circle cx="512" cy="512" r="450" fill="url(#ambient)"/>
+
+  <!-- play-shaped equalizer -->
+  <path d="M 360.83 208.52 Q 300.00 170.00 300.00 242.00 L 300.00 782.00 Q 300.00 854.00 360.83 815.48 L 779.17 550.52 Q 840.00 512.00 779.17 473.48 Z" fill="#000" opacity="0.30" filter="url(#markGlow)"/>
+  <g mask="url(#playmask)">
+    <rect x="250" y="150" width="620" height="724" fill="url(#mark)"/>
+    <rect x="250" y="150" width="620" height="724" fill="url(#sheen)"/>
+  </g>
+</svg>

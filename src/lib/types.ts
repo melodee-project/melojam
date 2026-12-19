@@ -181,9 +181,10 @@ export type PlaylistEvaluationItem = {
   title: string;
   durationMillis?: number | null;
   available: boolean;
-  /** Present when the result was enriched from the evaluation snapshot. */
+  /** Present when the server supplies release context for the result. */
   artistName?: string | null;
   releaseTitle?: string | null;
+  releaseYear?: number | null;
 };
 
 export type PlaylistSnapshot = {
@@ -204,6 +205,7 @@ export type PlaylistSnapshot = {
       capturedDurationMillis?: number | null;
       artist?: string | null;
       release?: string | null;
+      releaseYear?: number | null;
     };
   }>;
 };
@@ -310,7 +312,13 @@ export type ListeningStats = {
   days: Array<{ date: string; plays: number; playedMillis: number }>;
   topTracks: Array<{ trackId: string; title: string; plays: number; playedMillis: number }>;
   topArtists: Array<{ artistId: string; name: string; plays: number; playedMillis: number }>;
-  topReleases: Array<{ releaseId: string; title: string; plays: number; playedMillis: number }>;
+  topReleases: Array<{
+    releaseId: string;
+    title: string;
+    plays: number;
+    playedMillis: number;
+    releaseYear?: number | null;
+  }>;
 };
 
 export type ProfileAccount = {
@@ -401,8 +409,12 @@ export type QueueTrack = {
   title: string;
   artistId?: string | null;
   artistName?: string | null;
+  /** Main artist of the track's representative Release, when known. */
+  releaseArtistId?: string | null;
+  releaseArtistName?: string | null;
   releaseId?: string | null;
   releaseTitle?: string | null;
+  releaseYear?: number | null;
   durationMs?: number | null;
   available?: boolean | null;
 };

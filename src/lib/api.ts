@@ -172,7 +172,8 @@ export const catalogApi = {
     sort?: "title" | "artist" | "release" | "year";
     direction?: "asc" | "desc";
   }) => api.get<Page<Track>>(`/api/v1/tracks${query(params)}`),
-  artist: (id: string) => api.get<ArtistDetail>(`/api/v1/artists/${id}`),
+  artist: (id: string, params: { cursor?: string | null; limit?: number } = {}) =>
+    api.get<ArtistDetail>(`/api/v1/artists/${id}${query(params)}`),
   release: (id: string) => api.get<ReleaseDetail>(`/api/v1/releases/${id}`),
   track: (id: string) => api.get<Track & { preferredAsset?: unknown }>(`/api/v1/tracks/${id}`),
   search: (q: string, cursor?: string | null, type: "all" | "artists" | "releases" | "tracks" = "all", limit = 50) =>
@@ -392,6 +393,7 @@ export const playlistApi = {
           available: entry.available,
           artistName: entry.track.artist ?? null,
           releaseTitle: entry.track.release ?? null,
+          releaseYear: entry.track.releaseYear ?? null,
         }));
         return { ...first, items, nextCursor: null };
       } catch {
@@ -472,6 +474,7 @@ export function trackToQueue(track: Track): QueueTrack {
     artistName: track.artistName ?? null,
     releaseId: track.releaseId ?? null,
     releaseTitle: track.releaseTitle ?? null,
+    releaseYear: track.releaseYear ?? null,
     durationMs: track.durationMs ?? null,
     available: true,
   };
@@ -485,6 +488,7 @@ export function playlistEntryToQueue(entry: PlaylistEntry): QueueTrack {
     artistName: entry.artistName ?? null,
     releaseId: entry.releaseId ?? null,
     releaseTitle: entry.releaseTitle ?? null,
+    releaseYear: entry.releaseYear ?? null,
     durationMs: null,
     available: entry.available,
   };

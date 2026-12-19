@@ -32,7 +32,7 @@
 
 MeloJam is a from-scratch Tauri 2 client for the Melodee Native API. It brings the catalog, artwork, playlists, favorites and listening history into a focused desktop app with native playback, a persistent queue, six theme families in light and dark, and the listener's own avatar.
 
-This is version **0.2.0**. It is a working, Linux-tested implementation of the player, not a finished clone of every music-player feature. The [Status and limitations](#status-and-limitations) section spells out what is in place and what is not.
+This is version **2026.12.1**. It is a working, Linux-tested implementation of the player, not a finished clone of every music-player feature. The [Status and limitations](#status-and-limitations) section spells out what is in place and what is not.
 
 ## Features
 
@@ -297,6 +297,8 @@ Rust tests cover server-origin/TLS and API-path validation, API version gates, q
 
 - [Development notes](docs/DEVELOPMENT.md): local Melodee stack, test account, build-host workaround, WebDriver loop and API notes.
 - [Verification record](docs/VALIDATION.md): automated checks, end-to-end checks, production smoke and unverified areas.
+- [Changelog](CHANGELOG.md): release history in Keep a Changelog format with Calendar Versioning (`YYYY.MM.MICRO`).
+- [Agent instructions](AGENTS.md): release versioning and changelog conventions.
 - [Pinned Melodee OpenAPI contract](contracts/melodee-openapi-1.13.0.json): the API shape MeloJam targets.
 - [Brand vector](assets/logo/melojam-logo.svg): the play-wave mark used by the app and tray icon.
 

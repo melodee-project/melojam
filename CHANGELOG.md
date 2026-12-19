@@ -1,0 +1,38 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+and this project adheres to [Calendar Versioning (CalVer)](https://calver.org/)
+using `YYYY.MM.MICRO` (for example `2026.12.1`). Development builds before
+adopting CalVer used Semantic Versioning numbers (`0.1.0`, `0.2.0`); those
+versions were not tagged or published.
+
+## [Unreleased]
+
+## [2026.12.1] - 2026-12-18
+
+### Added
+- Native Tauri 2 desktop player for the Melodee Native API **1.13+**, with device-authorization sign-in, OS credential-store sessions, per-server private CA support and account-scoped session and queue restoration.
+- **Home** with a live library hero, recently played, randomized picks, and favorite releases and artists; cursor-paged **Search** and **Library**; **Artist** and **Release** detail pages; **Favorites**; and **History & stats** with listening totals, top artists/releases and a 30-day rhythm chart.
+- Listener state for tracks, releases and artists: favorites, likes/dislikes, and 1–5 ratings on tracks and releases, with optimistic toggles that roll back when the server refuses a change.
+- Native Rust audio playback (CPAL + Symphonia through Rodio) with play/pause, previous/next, seek, volume and mute, off/all/one shuffle and repeat, a spacebar shortcut and automatic transitions from a prefetched next track.
+- Bounded, authenticated playback and artwork caches; just-in-time track resolution so large playlists start immediately; the queue lives in Rust and persists per account, including duplicate track occurrences.
+- Durable, account-scoped play outbox and `POST /api/v1/plays` reporting for completed and skipped listening events.
+- Static playlists: create, rename, describe, change visibility, add tracks from search or any track row, reorder, remove and delete, with revision-guarded writes and idempotent imports.
+- Smart playlists: MQL/1 templates, a server-backed field picker, validation, live match preview, explicit result order and a 1–1000-song cap, evaluated song counts, evaluation sessions with playback and shuffle, editing, deactivation/reactivation, deletion and legacy-definition fallback.
+- Authenticated artwork fetching with local resizing, bounded memory and disk caches, lazy loading, designed placeholders and custom account avatars.
+- Six themes (**Graphite, Tide, Ember, Iris, Moss, Paper**) each with light and dark palettes plus System mode, comfortable/compact density and an optional ambient artwork wash.
+- Tray icon with **Show** and **Quit** actions, and the MeloJam play-wave brand mark.
+- Local pre-push checks mirroring CI, and CI verification on Linux, Windows and macOS.
+
+### Changed
+- Adopted Calendar Versioning (`YYYY.MM.MICRO`) and this Keep a Changelog file; the current application version is `2026.12.1`.
+
+### Fixed
+- No-op shuffle and pause commands no longer hold the player-state lock while reading a snapshot.
+- Search's all-results and typed-result queries use distinct cache keys, fixing the initial mixed-search render crash.
+- Artwork resizing preserves aspect ratio, and the embedded tray icon asset is validated by the Rust test suite.
+
+[Unreleased]: https://github.com/melodee-project/melojam/compare/v2026.12.1...HEAD
+[2026.12.1]: https://github.com/melodee-project/melojam/releases/tag/v2026.12.1

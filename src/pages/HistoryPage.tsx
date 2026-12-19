@@ -3,9 +3,10 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { BarChart3, Clock3, Disc3, LoaderCircle, UsersRound } from "lucide-react";
 import { catalogApi } from "../lib/api";
-import { formatLongDuration, formatNumber } from "../lib/format";
+import { formatLongDuration, formatNumber, formatReleaseTitle } from "../lib/format";
 import type { RecentTrack, Track } from "../lib/types";
 import { EmptyState, InlineError } from "../components/PageBits";
+import { ReleaseYear } from "../components/ReleaseYear";
 import { TrackTable } from "../components/TrackTable";
 
 function recentToTrack(recent: RecentTrack): Track {
@@ -143,9 +144,22 @@ export function HistoryPage() {
                       {data.topReleases.map((release, index) => (
                         <div className="top-list__row" key={release.releaseId}>
                           <span className="top-list__rank">{index + 1}</span>
-                          {release.releaseId ? (
-                            <Link to={`/releases/${release.releaseId}`} className="top-list__name">{release.title}</Link>
-                          ) : <span className="top-list__name">{release.title}</span>}
+                          <span className="top-list__name-group release-line">
+                            {release.releaseId ? (
+                              <Link
+                                to={`/releases/${release.releaseId}`}
+                                className="top-list__name"
+                                title={formatReleaseTitle(release.title, release.releaseYear)}
+                              >
+                                {release.title}
+                              </Link>
+                            ) : (
+                              <span className="top-list__name" title={formatReleaseTitle(release.title, release.releaseYear)}>
+                                {release.title}
+                              </span>
+                            )}
+                            <ReleaseYear year={release.releaseYear} />
+                          </span>
                           <span className="top-list__value">{release.plays} {release.plays === 1 ? "play" : "plays"}</span>
                         </div>
                       ))}

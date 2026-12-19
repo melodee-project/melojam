@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { formatDuration } from "../lib/format";
 import { usePlayerStore } from "../lib/playerStore";
+import { trackArtist, trackArtwork } from "../lib/trackDisplay";
 import type { RepeatMode } from "../lib/types";
 import { Artwork } from "./Artwork";
 import { NowPlayingOverlay } from "./NowPlayingOverlay";
@@ -35,6 +36,8 @@ export function PlayerBar() {
   const [queueOpen, setQueueOpen] = useState(false);
   const [showError, setShowError] = useState(false);
   const track = snapshot?.currentTrack;
+  const artist = track ? trackArtist(track) : null;
+  const artwork = track ? trackArtwork(track) : null;
   const loading = snapshot?.status === "loading";
   const duration = snapshot?.durationMs ?? 0;
 
@@ -81,6 +84,14 @@ export function PlayerBar() {
     setNowPlayingOpen(false);
     setQueueOpen(true);
   };
+  const toggleNowPlaying = () => {
+    if (nowPlayingOpen) {
+      setNowPlayingOpen(false);
+      return;
+    }
+    setQueueOpen(false);
+    setNowPlayingOpen(true);
+  };
 
   return (
     <>
@@ -100,7 +111,7 @@ export function PlayerBar() {
                 onClick={() => setNowPlayingOpen(true)}
                 aria-label="Open now playing"
               >
-                <Artwork kind="track" id={track.id} size={192} className="playerbar__art" priority />
+                <Artwork {...artwork!} size={192} className="playerbar__art" priority />
               </button>
               <div className="playerbar__meta">
                 <button
@@ -115,9 +126,9 @@ export function PlayerBar() {
                   type="button"
                   className="playerbar__artist"
                   onClick={() => setNowPlayingOpen(true)}
-                  title={track.artistName ?? "Unknown artist"}
+                  title={artist?.name ?? "Unknown artist"}
                 >
-                  {track.artistName ?? "Unknown artist"}
+                  {artist?.name ?? "Unknown artist"}
                 </button>
               </div>
             </>
@@ -187,9 +198,10 @@ export function PlayerBar() {
           <button
             type="button"
             className="transport-button playerbar__expand"
-            aria-label="Now playing"
-            title="Now playing"
-            onClick={() => setNowPlayingOpen(true)}
+            aria-label={nowPlayingOpen ? "Close now playing" : "Now playing"}
+            aria-expanded={nowPlayingOpen}
+            title={nowPlayingOpen ? "Close now playing" : "Now playing"}
+            onClick={toggleNowPlaying}
             disabled={!track}
           >
             <Maximize2 size={16} />

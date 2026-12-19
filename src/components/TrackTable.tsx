@@ -1,11 +1,13 @@
 import { Play } from "lucide-react";
 import { trackToQueue } from "../lib/api";
-import { formatDuration } from "../lib/format";
+import { formatDuration, formatReleaseTitle } from "../lib/format";
 import { usePlayerStore } from "../lib/playerStore";
 import type { Track } from "../lib/types";
 import { Artwork } from "./Artwork";
 import { FavoriteButton } from "./FavoriteButton";
+import { ReleaseYear } from "./ReleaseYear";
 import { TrackMenu } from "./TrackMenu";
+import { trackArtwork } from "../lib/trackDisplay";
 
 type Props = {
   tracks: Track[];
@@ -44,7 +46,7 @@ export function TrackTable({ tracks, showHeader = true, showFavorite = true, sho
               <span>{index + 1}</span>
               <Play size={15} fill="currentColor" />
             </button>
-            <Artwork kind="track" id={track.id} size={112} className="track-row__art" />
+            <Artwork {...trackArtwork(track)} size={112} className="track-row__art" />
             <div className="track-row__main">
               <button type="button" className="track-row__title" onClick={() => playAt(index)} title={track.title}>
                 {track.title}
@@ -52,8 +54,12 @@ export function TrackTable({ tracks, showHeader = true, showFavorite = true, sho
               <span className="track-row__sub">{track.artistName ?? "Unknown artist"}</span>
             </div>
             {showRelease ? (
-              <span className="track-row__release" title={track.releaseTitle ?? undefined}>
-                {track.releaseTitle ?? "—"}
+              <span
+                className="track-row__release release-line"
+                title={formatReleaseTitle(track.releaseTitle, track.releaseYear) || undefined}
+              >
+                <span className="release-line__title">{track.releaseTitle ?? "—"}</span>
+                {track.releaseTitle ? <ReleaseYear year={track.releaseYear} /> : null}
               </span>
             ) : null}
             <span className="track-row__duration">{formatDuration(track.durationMs)}</span>

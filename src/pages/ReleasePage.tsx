@@ -1,9 +1,10 @@
 import { useMemo } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useLocation, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Disc3, LoaderCircle, Play, Shuffle } from "lucide-react";
 import { catalogApi, errorMessage } from "../lib/api";
 import { formatLongDuration } from "../lib/format";
+import { releaseBackTarget } from "../lib/navigation";
 import { usePlayerStore } from "../lib/playerStore";
 import type { QueueTrack } from "../lib/types";
 import { Artwork } from "../components/Artwork";
@@ -13,6 +14,8 @@ import { TrackMenu } from "../components/TrackMenu";
 
 export function ReleasePage() {
   const { releaseId } = useParams<{ releaseId: string }>();
+  const location = useLocation();
+  const back = releaseBackTarget(location.state);
   const release = useQuery({
     queryKey: ["release", releaseId],
     queryFn: () => catalogApi.release(releaseId!),
@@ -28,8 +31,11 @@ export function ReleasePage() {
       title: membership.displayTitle || membership.track.title,
       artistId: data.mainArtist.id,
       artistName: data.mainArtist.name,
+      releaseArtistId: data.mainArtist.id,
+      releaseArtistName: data.mainArtist.name,
       releaseId: data.id,
       releaseTitle: data.title,
+      releaseYear: data.originalYear,
       durationMs: null,
       available: true,
     }));
@@ -41,7 +47,7 @@ export function ReleasePage() {
   if (release.isError || !release.data) {
     return (
       <div className="page">
-        <Link to="/library/releases" className="back-link"><ArrowLeft size={16} /> Back to releases</Link>
+        <Link to={back.to} className="back-link"><ArrowLeft size={16} /> {back.errorLabel}</Link>
         <InlineError message={release.isError ? errorMessage(release.error) : "This release could not be found."} onRetry={() => void release.refetch()} />
       </div>
     );
@@ -59,7 +65,7 @@ export function ReleasePage() {
 
   return (
     <div className="page release-page">
-      <Link to="/library/releases" className="back-link"><ArrowLeft size={16} /> Releases</Link>
+      <Link to={back.to} className="back-link"><ArrowLeft size={16} /> {back.label}</Link>
 
       <header className="release-hero">
         <div className="release-hero__wash" aria-hidden="true">

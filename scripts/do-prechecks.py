@@ -60,6 +60,10 @@ REQUIRED_FILES = (
     "src-tauri/Cargo.toml",
     "src-tauri/Cargo.lock",
     "src-tauri/tauri.conf.json",
+    "CHANGELOG.md",
+)
+CALVER = re.compile(
+    r"^(?P<year>(?:19|20)\d{2})\.(?P<month>0[1-9]|1[0-2])\.(?P<micro>\d+)$"
 )
 ALTERNATE_LOCKFILES = ("package-lock.json", "yarn.lock", "bun.lock", "bun.lockb")
 SKIP_DIR_NAMES = {".git", "node_modules", "__pycache__", ".venv", "venv", "dist", ".vite", "coverage"}
@@ -350,6 +354,33 @@ def check_manifest_versions(problems: list[str]) -> None:
     if len(set(versions.values())) != 1:
         details = ", ".join(f"{name}={version}" for name, version in versions.items())
         problems.append(f"manifest versions disagree: {details}")
+        return
+    version = next(iter(versions.values()))
+    if not CALVER.fullmatch(version):
+        problems.append(
+            f"application version {version!r} is not CalVer YYYY.MM.MICRO"
+        )
+
+
+def check_changelog(problems: list[str]) -> None:
+    path = ROOT / "CHANGELOG.md"
+    if not path.is_file():
+        return
+    try:
+        changelog = path.read_text(encoding="utf-8")
+    except OSError as error:
+        problems.append(f"could not read CHANGELOG.md: {error}")
+        return
+    if not re.search(r"^##\s+\[Unreleased\]\s*$", changelog, re.MULTILINE):
+        problems.append("CHANGELOG.md has no '## [Unreleased]' section")
+    try:
+        version = read_json(ROOT / "package.json").get("version")
+    except (OSError, ValueError):
+        return
+    if isinstance(version, str) and version and not re.search(
+        rf"^##\s+\[{re.escape(version)}\]", changelog, re.MULTILINE
+    ):
+        problems.append(f"CHANGELOG.md has no section for the current version {version}")
 
 
 def repo_gate() -> int:
@@ -360,6 +391,7 @@ def repo_gate() -> int:
     check_ignored_files_not_tracked(problems)
     check_package_manager(problems)
     check_manifest_versions(problems)
+    check_changelog(problems)
 
     if problems:
         print("Repository checks failed:", file=sys.stderr)

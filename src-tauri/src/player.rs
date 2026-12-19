@@ -1069,6 +1069,82 @@ fn spawn_load(inner: Arc<PlayerInner>, generation: u64, occurrence_id: String) {
     });
 }
 
+fn apply_track_detail_metadata(
+    state: &mut PlayerState,
+    occurrence_id: &str,
+    detail: &crate::models::TrackDetail,
+    duration_ms: Option<i64>,
+) -> bool {
+    let changed = {
+        let Some(entry) = state
+            .queue
+            .iter_mut()
+            .find(|entry| entry.occurrence_id == occurrence_id)
+        else {
+            return false;
+        };
+        let track = &mut entry.track;
+        let mut changed = false;
+        if let Some(duration_ms) = duration_ms {
+            if track.duration_ms != Some(duration_ms) {
+                track.duration_ms = Some(duration_ms);
+                changed = true;
+            }
+        }
+        if let Some(title) = detail.title.as_deref().filter(|title| !title.is_empty()) {
+            if track.title != title {
+                track.title = title.to_owned();
+                changed = true;
+            }
+        }
+        if let Some(artist_id) = detail.artist_id.as_deref() {
+            if track.artist_id.as_deref() != Some(artist_id) {
+                track.artist_id = Some(artist_id.to_owned());
+                changed = true;
+            }
+        }
+        if let Some(artist_name) = detail.artist_name.as_deref() {
+            if track.artist_name.as_deref() != Some(artist_name) {
+                track.artist_name = Some(artist_name.to_owned());
+                changed = true;
+            }
+        }
+        if let Some((artist_id, artist_name)) = detail.representative_release_artist() {
+            if track.release_artist_id.as_deref() != Some(artist_id) {
+                track.release_artist_id = Some(artist_id.to_owned());
+                changed = true;
+            }
+            if track.release_artist_name.as_deref() != Some(artist_name) {
+                track.release_artist_name = Some(artist_name.to_owned());
+                changed = true;
+            }
+        }
+        if let Some(release_id) = detail.release_id.as_deref() {
+            if track.release_id.as_deref() != Some(release_id) {
+                track.release_id = Some(release_id.to_owned());
+                changed = true;
+            }
+        }
+        if let Some(release_title) = detail.release_title.as_deref() {
+            if track.release_title.as_deref() != Some(release_title) {
+                track.release_title = Some(release_title.to_owned());
+                changed = true;
+            }
+        }
+        if let Some(release_year) = detail.release_year {
+            if track.release_year != Some(release_year) {
+                track.release_year = Some(release_year);
+                changed = true;
+            }
+        }
+        changed
+    };
+    if changed {
+        state.queue_revision = state.queue_revision.wrapping_add(1);
+    }
+    changed
+}
+
 async fn load_and_play(
     inner: Arc<PlayerInner>,
     generation: u64,
@@ -1099,12 +1175,23 @@ async fn load_and_play(
         return Err("The server did not provide a stream for this track.".to_owned());
     }
     let duration = detail.duration_ms;
-    {
+    let (metadata_snapshot, metadata_persisted) = {
         let mut state = inner.state.lock().await;
         if state.generation != generation || state.current.as_deref() != Some(occurrence_id) {
             return Ok(());
         }
         state.duration_ms = duration;
+        let changed = apply_track_detail_metadata(&mut state, occurrence_id, &detail, duration);
+        (
+            changed.then(|| snapshot_from(&state)),
+            changed.then(|| persisted_from(&state)),
+        )
+    };
+    if let Some(persisted) = metadata_persisted {
+        let _ = inner.store.save_queue(&persisted);
+    }
+    if let Some(snapshot) = metadata_snapshot {
+        inner.emit(&snapshot);
     }
 
     let path = prepare_audio_file(&inner, generation, &detail, asset).await?;
@@ -1123,68 +1210,12 @@ async fn load_and_play(
     state.position_ms = 0;
     state.error = None;
     state.duration_ms = duration.or(state.duration_ms);
-    let duration_for_queue = state.duration_ms;
-    let mut queue_changed = false;
-    if let Some(entry) = state
-        .queue
-        .iter_mut()
-        .find(|entry| entry.occurrence_id == occurrence_id)
-    {
-        let track = &mut entry.track;
-        if let Some(duration_ms) = duration_for_queue {
-            if track.duration_ms != Some(duration_ms) {
-                track.duration_ms = Some(duration_ms);
-                queue_changed = true;
-            }
-        }
-        if let Some(title) = detail.title.as_deref().filter(|title| !title.is_empty()) {
-            if track.title != title {
-                track.title = title.to_owned();
-                queue_changed = true;
-            }
-        }
-        if let Some(artist_id) = detail.artist_id.as_deref() {
-            if track.artist_id.as_deref() != Some(artist_id) {
-                track.artist_id = Some(artist_id.to_owned());
-                queue_changed = true;
-            }
-        }
-        if let Some(artist_name) = detail.artist_name.as_deref() {
-            if track.artist_name.as_deref() != Some(artist_name) {
-                track.artist_name = Some(artist_name.to_owned());
-                queue_changed = true;
-            }
-        }
-        if let Some(release_id) = detail.release_id.as_deref() {
-            if track.release_id.as_deref() != Some(release_id) {
-                track.release_id = Some(release_id.to_owned());
-                queue_changed = true;
-            }
-        }
-        if let Some(release_title) = detail.release_title.as_deref() {
-            if track.release_title.as_deref() != Some(release_title) {
-                track.release_title = Some(release_title.to_owned());
-                queue_changed = true;
-            }
-        }
-        if queue_changed {
-            state.queue_revision = state.queue_revision.wrapping_add(1);
-        }
-    }
     state.attempt = Some(ActiveAttempt {
         track_id: track_id.clone(),
         event_id: Uuid::new_v4().to_string(),
     });
     let prefetch = select_next_preview(&state);
-    let persisted = if queue_changed {
-        Some(persisted_from(&state))
-    } else {
-        None
-    };
     drop(state);
-    if let Some(persisted) = persisted {
-        let _ = inner.store.save_queue(&persisted);
-    }
     if let Some(target_id) = prefetch {
         let prefetch_inner = inner.clone();
         tauri::async_runtime::spawn(async move {
@@ -1842,8 +1873,11 @@ mod tests {
                 title: format!("Track {id}"),
                 artist_id: None,
                 artist_name: None,
+                release_artist_id: None,
+                release_artist_name: None,
                 release_id: None,
                 release_title: None,
+                release_year: None,
                 duration_ms: Some(100_000),
                 available: Some(true),
             },
@@ -1870,6 +1904,51 @@ mod tests {
             attempt: None,
             account_id: None,
         }
+    }
+
+    #[test]
+    fn detail_metadata_carries_the_release_main_artist_into_the_queue_entry() {
+        let mut player = state(&["a"], "a");
+        let detail: crate::models::TrackDetail = serde_json::from_str(
+            r#"{
+                "id": "track-a",
+                "title": "Track a",
+                "durationMs": 123456,
+                "artistId": "performer",
+                "artistName": "Performer",
+                "releaseId": "release-a",
+                "releaseTitle": "Album",
+                "releaseYear": 2001,
+                "memberships": [
+                    {
+                        "releaseId": "release-a",
+                        "isAddition": false,
+                        "releaseMainArtistId": "artist-a",
+                        "releaseMainArtistName": "Main Artist"
+                    }
+                ]
+            }"#,
+        )
+        .unwrap();
+        assert!(apply_track_detail_metadata(
+            &mut player,
+            "a",
+            &detail,
+            Some(123_456)
+        ));
+        let track = &player.queue[0].track;
+        assert_eq!(track.artist_name.as_deref(), Some("Performer"));
+        assert_eq!(track.release_artist_id.as_deref(), Some("artist-a"));
+        assert_eq!(track.release_artist_name.as_deref(), Some("Main Artist"));
+        assert_eq!(track.release_id.as_deref(), Some("release-a"));
+        assert_eq!(player.queue_revision, 2);
+        assert!(!apply_track_detail_metadata(
+            &mut player,
+            "a",
+            &detail,
+            Some(123_456)
+        ));
+        assert_eq!(player.queue_revision, 2);
     }
 
     #[test]

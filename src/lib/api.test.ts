@@ -33,6 +33,7 @@ describe("API helpers", () => {
       artistName: "An Artist",
       releaseId: "release-1",
       releaseTitle: "An Album",
+      releaseYear: 1999,
     };
     expect(trackToQueue(track)).toEqual({
       id: "track-1",
@@ -41,6 +42,7 @@ describe("API helpers", () => {
       artistName: "An Artist",
       releaseId: "release-1",
       releaseTitle: "An Album",
+      releaseYear: 1999,
       durationMs: 123_000,
       available: true,
     });
@@ -51,6 +53,7 @@ describe("API helpers", () => {
       artistName: null,
       releaseId: null,
       releaseTitle: null,
+      releaseYear: null,
       durationMs: null,
       available: true,
     });
@@ -67,6 +70,7 @@ describe("API helpers", () => {
       artistName: "An Artist",
       releaseId: null,
       releaseTitle: null,
+      releaseYear: 2005,
     };
     expect(playlistEntryToQueue(entry)).toEqual({
       id: "track-1",
@@ -75,6 +79,7 @@ describe("API helpers", () => {
       artistName: "An Artist",
       releaseId: null,
       releaseTitle: null,
+      releaseYear: 2005,
       durationMs: null,
       available: false,
     });

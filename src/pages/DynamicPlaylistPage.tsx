@@ -28,7 +28,9 @@ import type {
   Track,
 } from "../lib/types";
 import { Artwork } from "../components/Artwork";
+import { trackArtwork } from "../lib/trackDisplay";
 import { EmptyState, InlineError } from "../components/PageBits";
+import { ReleaseYear } from "../components/ReleaseYear";
 import { SmartPlaylistModal } from "../components/SmartPlaylistModal";
 import { TrackMenu } from "../components/TrackMenu";
 
@@ -43,6 +45,7 @@ type DynamicRow = {
   artistName?: string | null;
   releaseId?: string | null;
   releaseTitle?: string | null;
+  releaseYear?: number | null;
 };
 
 function rowsFromEvaluation(items: PlaylistEvaluationItem[]): DynamicRow[] {
@@ -55,6 +58,7 @@ function rowsFromEvaluation(items: PlaylistEvaluationItem[]): DynamicRow[] {
     available: item.available,
     artistName: item.artistName ?? null,
     releaseTitle: item.releaseTitle ?? null,
+    releaseYear: item.releaseYear ?? null,
   }));
 }
 
@@ -70,6 +74,7 @@ function rowsFromLegacy(items: Track[]): DynamicRow[] {
     artistName: track.artistName ?? null,
     releaseId: track.releaseId ?? null,
     releaseTitle: track.releaseTitle ?? null,
+    releaseYear: track.releaseYear ?? null,
   }));
 }
 
@@ -81,6 +86,7 @@ function rowToQueue(row: DynamicRow): QueueTrack {
     artistName: row.artistName ?? null,
     releaseId: row.releaseId ?? null,
     releaseTitle: row.releaseTitle ?? null,
+    releaseYear: row.releaseYear ?? null,
     durationMs: row.durationMs,
     available: row.available,
   };
@@ -406,7 +412,7 @@ export function DynamicPlaylistPage({ detail }: { detail: PlaylistDetail }) {
                     <span>{row.ordinal}</span>
                     {row.available ? <Play size={14} fill="currentColor" /> : null}
                   </button>
-                  <Artwork kind="track" id={row.trackId} size={96} className="playlist-row__art" />
+                  <Artwork {...trackArtwork({ id: row.trackId, releaseId: row.releaseId })} size={96} className="playlist-row__art" />
                   <div className="playlist-row__main">
                     <button
                       type="button"
@@ -417,8 +423,17 @@ export function DynamicPlaylistPage({ detail }: { detail: PlaylistDetail }) {
                     >
                       {row.title}
                     </button>
-                    <span className="playlist-row__sub">
-                      {row.available ? sublabel : "Unavailable on this server"}
+                    <span className="playlist-row__sub release-line">
+                      {row.available ? (
+                        <>
+                          <span className="release-line__title">{sublabel}</span>
+                          {row.artistName && row.releaseTitle ? (
+                            <ReleaseYear year={row.releaseYear} />
+                          ) : null}
+                        </>
+                      ) : (
+                        <span className="release-line__title">Unavailable on this server</span>
+                      )}
                     </span>
                   </div>
                   <span className="playlist-row__artist">{formatDuration(row.durationMs)}</span>

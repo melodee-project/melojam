@@ -82,10 +82,17 @@ pub struct QueueTrack {
     pub artist_id: Option<String>,
     #[serde(default)]
     pub artist_name: Option<String>,
+    /// Main artist of the track's representative Release, when known.
+    #[serde(default)]
+    pub release_artist_id: Option<String>,
+    #[serde(default)]
+    pub release_artist_name: Option<String>,
     #[serde(default)]
     pub release_id: Option<String>,
     #[serde(default)]
     pub release_title: Option<String>,
+    #[serde(default)]
+    pub release_year: Option<i16>,
     #[serde(default)]
     pub duration_ms: Option<i64>,
     #[serde(default)]
@@ -198,6 +205,18 @@ pub struct PreferredAsset {
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct TrackMembership {
+    pub release_id: String,
+    #[serde(default)]
+    pub is_addition: bool,
+    #[serde(default)]
+    pub release_main_artist_id: Option<String>,
+    #[serde(default)]
+    pub release_main_artist_name: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TrackDetail {
     pub id: String,
     #[serde(default)]
@@ -213,7 +232,37 @@ pub struct TrackDetail {
     #[serde(default)]
     pub release_title: Option<String>,
     #[serde(default)]
+    pub release_year: Option<i16>,
+    #[serde(default)]
+    pub memberships: Vec<TrackMembership>,
+    #[serde(default)]
     pub preferred_asset: Option<PreferredAsset>,
+}
+
+impl TrackDetail {
+    /// The main artist of the Track's representative Release membership.
+    ///
+    /// The Track summary names the representative Release; the membership list
+    /// also carries each containing Release's main artist. A membership that
+    /// matches the summary Release wins, otherwise the first non-addition
+    /// membership does, matching the server's representative-Release ordering.
+    pub fn representative_release_artist(&self) -> Option<(&str, &str)> {
+        let matching = self.release_id.as_deref().and_then(|release_id| {
+            self.memberships
+                .iter()
+                .find(|membership| membership.release_id == release_id)
+        });
+        let membership = matching
+            .or_else(|| {
+                self.memberships
+                    .iter()
+                    .find(|membership| !membership.is_addition)
+            })
+            .or_else(|| self.memberships.first())?;
+        let artist_id = membership.release_main_artist_id.as_deref()?;
+        let artist_name = membership.release_main_artist_name.as_deref()?;
+        Some((artist_id, artist_name))
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -245,4 +294,94 @@ fn default_volume() -> f32 {
 
 pub fn parse_json<T: DeserializeOwned>(value: serde_json::Value) -> Result<T, String> {
     serde_json::from_value(value).map_err(|error| format!("unexpected server response: {error}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{QueueTrack, TrackDetail};
+
+    #[test]
+    fn queue_tracks_accept_legacy_records_without_a_release_year() {
+        let legacy: QueueTrack =
+            serde_json::from_str(r#"{"id":"track-1","title":"A song"}"#).unwrap();
+        assert_eq!(legacy.release_year, None);
+        assert_eq!(legacy.release_artist_name, None);
+
+        let current: QueueTrack =
+            serde_json::from_str(r#"{"id":"track-1","title":"A song","releaseYear":1999}"#)
+                .unwrap();
+        assert_eq!(current.release_year, Some(1999));
+    }
+
+    #[test]
+    fn track_details_read_the_release_year() {
+        let detail: TrackDetail = serde_json::from_str(
+            r#"{"id":"track-1","title":"A song","releaseTitle":"An album","releaseYear":1977}"#,
+        )
+        .unwrap();
+        assert_eq!(detail.release_year, Some(1977));
+    }
+
+    #[test]
+    fn track_detail_resolves_the_shown_releases_main_artist() {
+        let detail: TrackDetail = serde_json::from_str(
+            r#"{
+                "id": "track-1",
+                "title": "A song",
+                "releaseId": "release-a",
+                "memberships": [
+                    {
+                        "releaseId": "release-b",
+                        "releaseTitle": "Other",
+                        "isAddition": false,
+                        "releaseMainArtistId": "artist-b",
+                        "releaseMainArtistName": "Other Artist"
+                    },
+                    {
+                        "releaseId": "release-a",
+                        "releaseTitle": "Album",
+                        "isAddition": false,
+                        "releaseMainArtistId": "artist-a",
+                        "releaseMainArtistName": "Main Artist"
+                    }
+                ]
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(
+            detail.representative_release_artist(),
+            Some(("artist-a", "Main Artist"))
+        );
+    }
+
+    #[test]
+    fn track_detail_falls_back_to_a_non_addition_membership() {
+        let detail: TrackDetail = serde_json::from_str(
+            r#"{
+                "id": "track-1",
+                "title": "A song",
+                "memberships": [
+                    {
+                        "releaseId": "release-a",
+                        "releaseTitle": "Bonus",
+                        "isAddition": true,
+                        "releaseMainArtistId": "artist-a",
+                        "releaseMainArtistName": "Bonus Artist"
+                    },
+                    {
+                        "releaseId": "release-b",
+                        "releaseTitle": "Album",
+                        "isAddition": false,
+                        "releaseMainArtistId": "artist-b",
+                        "releaseMainArtistName": "Album Artist"
+                    }
+                ]
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(
+            detail.representative_release_artist(),
+            Some(("artist-b", "Album Artist"))
+        );
+    }
 }

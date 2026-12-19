@@ -26,8 +26,15 @@ export function Artwork({
 }: ArtworkProps) {
   const wrapperRef = useRef<HTMLSpanElement>(null);
   const [visible, setVisible] = useState(priority);
-  const [src, setSrc] = useState<string | null>(() => (id ? getCachedMedia(`art:${kind}:${id}:${size}`) ?? null : null));
-  const [failed, setFailed] = useState(false);
+  const key = id ? `art:${kind}:${id}:${size}` : null;
+  // Keep the source tied to the key it belongs to. A track change must never
+  // paint the previous track's cover while the new image is still loading.
+  const [image, setImage] = useState<{ key: string; src: string } | null>(() => {
+    if (!key) return null;
+    const cached = getCachedMedia(key);
+    return cached ? { key, src: cached } : null;
+  });
+  const [failedKey, setFailedKey] = useState<string | null>(null);
 
   useEffect(() => {
     if (priority) {
@@ -54,33 +61,38 @@ export function Artwork({
   }, [priority]);
 
   useEffect(() => {
-    if (!id) {
-      setSrc(null);
-      setFailed(false);
+    if (!key || !id) {
+      setImage(null);
+      setFailedKey(null);
       return;
     }
-    const key = `art:${kind}:${id}:${size}`;
     const cached = getCachedMedia(key);
     if (cached) {
-      setSrc(cached);
-      setFailed(false);
+      setImage({ key, src: cached });
+      setFailedKey(null);
       return;
     }
+    setImage((current) => (current?.key === key ? current : null));
     if (!visible) return;
     let active = true;
-    setFailed(false);
+    setFailedKey(null);
     loadCachedMedia(key, () => media.artworkDataUrl(kind, id, size))
       .then((value) => {
-        if (active) setSrc(value);
+        if (active) setImage({ key, src: value });
       })
       .catch(() => {
-        if (active) setFailed(true);
+        if (active) setFailedKey(key);
       });
     return () => {
       active = false;
     };
-  }, [kind, id, size, visible]);
+  }, [key, kind, id, size, visible]);
 
+  // Read the cache during render so switching back to a cached owner does not
+  // wait for the effect (and still never shows another owner's image).
+  const cached = key ? getCachedMedia(key) : undefined;
+  const src = key ? (image?.key === key ? image.src : cached ?? null) : null;
+  const failed = key !== null && failedKey === key;
   const FallbackIcon = kind === "artist" ? UserRound : kind === "playlist" ? Disc3 : Music2;
 
   return (
@@ -96,7 +108,7 @@ export function Artwork({
           src={src}
           alt={alt ?? label ?? ""}
           draggable={false}
-          onError={() => setFailed(true)}
+          onError={() => setFailedKey(key)}
         />
       ) : (
         <span className="artwork__placeholder" aria-hidden="true">

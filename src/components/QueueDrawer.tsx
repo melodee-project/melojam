@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { ChevronDown, ChevronUp, ListMusic, Trash2, X } from "lucide-react";
 import { formatDuration } from "../lib/format";
 import { usePlayerStore } from "../lib/playerStore";
+import { trackArtist, trackArtwork } from "../lib/trackDisplay";
 import { Artwork } from "./Artwork";
 
 type Props = {
@@ -69,7 +70,7 @@ export function QueueDrawer({ onClose }: Props) {
                     onClick={() => void playIndex(index)}
                     disabled={current}
                   >
-                    <Artwork kind="track" id={entry.track.id} size={96} className="queue-row__art" />
+                    <Artwork {...trackArtwork(entry.track)} size={96} className="queue-row__art" />
                     <span className="queue-row__index">
                       {current ? <span className="equalizer" aria-label="Now playing"><i /><i /><i /></span> : index + 1}
                     </span>
@@ -81,7 +82,7 @@ export function QueueDrawer({ onClose }: Props) {
                     disabled={current}
                   >
                     <strong>{entry.track.title}</strong>
-                    <span>{entry.track.artistName ?? "Unknown artist"}</span>
+                    <span>{trackArtist(entry.track).name ?? "Unknown artist"}</span>
                   </button>
                   <span className="queue-row__duration">{formatDuration(entry.track.durationMs)}</span>
                   <button

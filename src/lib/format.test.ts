@@ -5,6 +5,7 @@ import {
   formatLongDuration,
   formatNumber,
   formatRelativeTime,
+  formatReleaseTitle,
   greeting,
   initials,
   pluralize,
@@ -55,6 +56,9 @@ describe("format helpers", () => {
     expect(pluralize(2, "person", "people")).toBe("2 people");
     expect(yearLabel(1999)).toBe("1999");
     expect(yearLabel(null)).toBe("Year unknown");
+    expect(formatReleaseTitle("Rumours", 1977)).toBe("Rumours · 1977");
+    expect(formatReleaseTitle("Rumours", null)).toBe("Rumours");
+    expect(formatReleaseTitle(null, 1977)).toBe("");
     expect(greeting(new Date(2026, 0, 1, 8))).toBe("Good morning");
     expect(greeting(new Date(2026, 0, 1, 14))).toBe("Good afternoon");
     expect(greeting(new Date(2026, 0, 1, 20))).toBe("Good evening");

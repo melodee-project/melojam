@@ -5,6 +5,7 @@ import { catalogApi, trackToQueue } from "../lib/api";
 import { greeting } from "../lib/format";
 import { usePlayerStore } from "../lib/playerStore";
 import type { RecentTrack, Track } from "../lib/types";
+import { trackArtwork } from "../lib/trackDisplay";
 import { Avatar } from "../components/Avatar";
 import { Artwork } from "../components/Artwork";
 import { EmptyState, InlineError } from "../components/PageBits";
@@ -71,7 +72,7 @@ export function HomePage({ displayName, avatarRevision }: Props) {
     <div className="page home-page">
       <section className="home-hero">
         <div className="home-hero__ambient" aria-hidden="true">
-          {featured ? <Artwork kind="track" id={featured.id} size={256} className="home-hero__ambient-art" /> : null}
+          {featured ? <Artwork {...trackArtwork(featured)} size={256} className="home-hero__ambient-art" /> : null}
         </div>
         <div className="home-hero__copy">
           <div className="home-hero__hello">
@@ -103,7 +104,7 @@ export function HomePage({ displayName, avatarRevision }: Props) {
           {featured ? (
             <>
               <button type="button" className="home-hero__art-button" onClick={() => playOne(featured)} aria-label={`Play ${featured.title}`}>
-                <Artwork kind="track" id={featured.id} size={640} className="home-hero__art" priority alt={`Cover for ${featured.title}`} />
+                <Artwork {...trackArtwork(featured)} size={640} className="home-hero__art" priority alt={`Cover for ${featured.title}`} />
                 <span className="home-hero__art-play"><Play size={25} fill="currentColor" /></span>
               </button>
               <div className="home-hero__feature-copy">
@@ -137,7 +138,7 @@ export function HomePage({ displayName, avatarRevision }: Props) {
               return (
                 <article className="track-card" key={`${item.trackId}-${item.lastPlayedAtMillis}`}>
                   <button type="button" className="track-card__art-button" onClick={() => void playRecent(item)} aria-label={`Play ${item.title}`}>
-                    <Artwork kind="track" id={item.trackId} size={384} className="track-card__art" />
+                    <Artwork {...trackArtwork({ id: item.trackId, releaseId: item.releaseId })} size={384} className="track-card__art" />
                     <span className="track-card__play"><Play size={20} fill="currentColor" /></span>
                   </button>
                   <div className="track-card__copy">

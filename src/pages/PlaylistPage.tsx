@@ -22,7 +22,9 @@ import { usePlayerStore } from "../lib/playerStore";
 import { notify } from "../lib/toast";
 import type { PlaylistDetail, PlaylistEntry, Track } from "../lib/types";
 import { Artwork } from "../components/Artwork";
+import { trackArtwork } from "../lib/trackDisplay";
 import { EmptyState, InlineError } from "../components/PageBits";
+import { ReleaseYear } from "../components/ReleaseYear";
 import { TrackMenu } from "../components/TrackMenu";
 import { DynamicPlaylistPage } from "./DynamicPlaylistPage";
 
@@ -300,7 +302,7 @@ export function PlaylistPage() {
                   <span>{index + 1}</span>
                   {entry.available ? <Play size={14} fill="currentColor" /> : null}
                 </button>
-                <Artwork kind="track" id={entry.trackId} size={96} className="playlist-row__art" />
+                <Artwork {...trackArtwork({ id: entry.trackId, releaseId: displayEntry.releaseId })} size={96} className="playlist-row__art" />
                 <div className="playlist-row__main">
                   <button
                     type="button"
@@ -311,9 +313,11 @@ export function PlaylistPage() {
                   >
                     {entry.title}
                   </button>
-                  <span className="playlist-row__sub">
-                    {entry.available ? (displayEntry.artistName ?? "Unknown artist") : "Unavailable on this server"}
-                    {entry.note ? ` · ${entry.note}` : ""}
+                  <span className="playlist-row__sub release-line">
+                    <span className="release-line__title">
+                      {entry.available ? (displayEntry.artistName ?? "Unknown artist") : "Unavailable on this server"}
+                      {entry.note ? ` · ${entry.note}` : ""}
+                    </span>
                   </span>
                 </div>
                 <span className="playlist-row__artist">{displayEntry.artistName ?? "—"}</span>
@@ -485,10 +489,15 @@ function AddTracksModal({
           ) : (
             search.data!.tracks.map((track) => (
               <div className="add-track-row" key={track.id}>
-                <Artwork kind="track" id={track.id} size={96} className="add-track-row__art" />
+                <Artwork {...trackArtwork(track)} size={96} className="add-track-row__art" />
                 <div className="add-track-row__copy">
                   <strong>{track.title}</strong>
-                  <span>{track.artistName ?? "Unknown artist"} {track.releaseTitle ? `· ${track.releaseTitle}` : ""}</span>
+                  <span className="add-track-row__sub release-line">
+                    <span className="release-line__title">
+                      {track.artistName ?? "Unknown artist"}{track.releaseTitle ? ` · ${track.releaseTitle}` : ""}
+                    </span>
+                    {track.releaseTitle ? <ReleaseYear year={track.releaseYear} /> : null}
+                  </span>
                 </div>
                 <button
                   type="button"

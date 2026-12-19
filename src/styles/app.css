@@ -158,6 +158,32 @@ ol {
   color: var(--text-faint);
 }
 
+/* A release title and its year share a line. Only the title truncates. */
+.release-line {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.release-line__title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.release-year {
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.release-year__separator {
+  margin-right: 4px;
+  color: var(--text-faint);
+}
+
 .muted-copy {
   color: var(--text-muted);
   font-size: 13px;
@@ -2152,6 +2178,10 @@ ol {
   font-size: 14px;
 }
 
+.now-playing__meta .release-year {
+  color: var(--text-muted);
+}
+
 .now-playing__transport {
   display: flex;
   align-items: center;
@@ -2492,6 +2522,18 @@ ol {
   font-weight: 400;
   line-height: 1.02;
   letter-spacing: -0.012em;
+}
+
+.section-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.artist-page .section-head {
+  flex-wrap: wrap;
 }
 
 .section-count {
@@ -3460,11 +3502,9 @@ ol {
 }
 
 .track-row__release {
-  overflow: hidden;
   color: var(--text-muted);
   font-size: 11.2px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.4;
 }
 
 .track-row__duration {
@@ -4040,11 +4080,9 @@ ol {
 }
 
 .playlist-row__sub {
-  overflow: hidden;
   color: var(--text-muted);
   font-size: 10.7px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.4;
 }
 
 .playlist-row__artist {
@@ -4246,6 +4284,7 @@ ol {
 }
 
 .top-list__name {
+  min-width: 0;
   overflow: hidden;
   padding: 0;
   border: none;
@@ -4256,6 +4295,10 @@ ol {
   text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.top-list__name-group {
+  color: var(--text-muted);
 }
 
 a.top-list__name:hover {
@@ -4901,12 +4944,10 @@ a.top-list__name:hover {
   white-space: nowrap;
 }
 
-.add-track-row__copy span {
-  overflow: hidden;
+.add-track-row__sub {
   color: var(--text-muted);
   font-size: 10.5px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.4;
 }
 
 /* ------------------------------------------------------------------ */

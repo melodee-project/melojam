@@ -123,6 +123,7 @@ describe("dynamic playlist API", () => {
                   capturedDurationMillis: 60_000,
                   artist: "An Artist",
                   release: "An Album",
+                  releaseYear: 1999,
                 },
               },
             ],
@@ -144,6 +145,7 @@ describe("dynamic playlist API", () => {
       available: true,
       artistName: "An Artist",
       releaseTitle: "An Album",
+      releaseYear: 1999,
     });
     expect(invocations().some((call) => call.args.method === "DELETE")).toBe(true);
   });

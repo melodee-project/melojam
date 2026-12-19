@@ -67,3 +67,8 @@ export function pluralize(count: number, singular: string, plural = `${singular}
 export function yearLabel(year?: number | null): string {
   return year ? String(year) : "Year unknown";
 }
+
+export function formatReleaseTitle(title?: string | null, year?: number | null): string {
+  if (!title) return "";
+  return year ? `${title} · ${year}` : title;
+}

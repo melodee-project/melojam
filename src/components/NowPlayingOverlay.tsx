@@ -13,6 +13,8 @@ import { usePlayerStore } from "../lib/playerStore";
 import { Artwork } from "./Artwork";
 import { Avatar } from "./Avatar";
 import { FeedbackControls } from "./FeedbackControls";
+import { ReleaseYear } from "./ReleaseYear";
+import { trackArtist, trackArtwork } from "../lib/trackDisplay";
 
 type Props = {
   onClose: () => void;
@@ -37,11 +39,13 @@ export function NowPlayingOverlay({ onClose, onOpenQueue }: Props) {
 
   if (!track) return null;
   const loading = snapshot?.status === "loading";
+  const artist = trackArtist(track);
+  const artwork = trackArtwork(track);
 
   return (
     <div className="now-playing" role="dialog" aria-modal="true" aria-label="Now playing">
       <div className="now-playing__wash" aria-hidden="true">
-        <Artwork kind="track" id={track.id} size={256} className="now-playing__wash-art" />
+        <Artwork {...artwork} size={256} className="now-playing__wash-art" />
       </div>
       <div className="now-playing__grain" aria-hidden="true" />
 
@@ -65,8 +69,7 @@ export function NowPlayingOverlay({ onClose, onOpenQueue }: Props) {
         <div className="now-playing__art-wrap">
           <div className="now-playing__art-glow" aria-hidden="true" />
           <Artwork
-            kind="track"
-            id={track.id}
+            {...artwork}
             size={768}
             className="now-playing__art"
             priority
@@ -81,12 +84,12 @@ export function NowPlayingOverlay({ onClose, onOpenQueue }: Props) {
           </div>
           <h1>{track.title}</h1>
           <div className="now-playing__meta">
-            {track.artistId && track.artistName ? (
-              <Link to={`/artists/${track.artistId}`} onClick={onClose} className="text-link">
-                {track.artistName}
+            {artist.id && artist.name ? (
+              <Link to={`/artists/${artist.id}`} onClick={onClose} className="text-link">
+                {artist.name}
               </Link>
             ) : (
-              <span>{track.artistName ?? "Unknown artist"}</span>
+              <span>{artist.name ?? "Unknown artist"}</span>
             )}
             {track.releaseId && track.releaseTitle ? (
               <>
@@ -94,6 +97,7 @@ export function NowPlayingOverlay({ onClose, onOpenQueue }: Props) {
                 <Link to={`/releases/${track.releaseId}`} onClick={onClose} className="text-link text-link--muted">
                   {track.releaseTitle}
                 </Link>
+                <ReleaseYear year={track.releaseYear} />
               </>
             ) : null}
           </div>

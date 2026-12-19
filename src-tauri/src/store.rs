@@ -211,8 +211,11 @@ mod tests {
                     title: "Track A".to_owned(),
                     artist_id: Some("artist".to_owned()),
                     artist_name: Some("Artist".to_owned()),
-                    release_id: None,
-                    release_title: None,
+                    release_artist_id: Some("release-artist".to_owned()),
+                    release_artist_name: Some("Release Artist".to_owned()),
+                    release_id: Some("release".to_owned()),
+                    release_title: Some("Album".to_owned()),
+                    release_year: Some(1999),
                     duration_ms: Some(123_000),
                     available: Some(true),
                 },
@@ -235,6 +238,15 @@ mod tests {
         store.save_queue(&saved).unwrap();
         let loaded = store.load_queue("account-a").unwrap().unwrap();
         assert_eq!(loaded.entries[0].track.title, "Track A");
+        assert_eq!(
+            loaded.entries[0].track.release_title.as_deref(),
+            Some("Album")
+        );
+        assert_eq!(
+            loaded.entries[0].track.release_artist_name.as_deref(),
+            Some("Release Artist")
+        );
+        assert_eq!(loaded.entries[0].track.release_year, Some(1999));
         assert_eq!(loaded.current_occurrence_id.as_deref(), Some("a"));
         assert_eq!(loaded.repeat_mode, RepeatMode::All);
         assert!(loaded.shuffle);
