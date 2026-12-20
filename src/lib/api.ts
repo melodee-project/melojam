@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
+  AccountAvatar,
   Artist,
   ArtistDetail,
   DevicePollResult,
@@ -24,6 +25,8 @@ import type {
   PlayerQueue,
   PlayerSnapshot,
   Principal,
+  ProfileSettings,
+  ProfileSettingsUpdate,
   QueueTrack,
   RecentTrack,
   Release,
@@ -59,6 +62,23 @@ export function errorMessage(error: unknown): string {
 
 type ApiEnvelope = { status: number; data: unknown };
 
+function reportInvokeFailure(error: unknown): never {
+  if (typeof error === "string" && error.toLowerCase().includes("sign-in has expired")) {
+    window.dispatchEvent(new CustomEvent("melojam:session-expired"));
+  }
+  throw error;
+}
+
+function unwrapEnvelope<T>(envelope: ApiEnvelope): T {
+  if (envelope.status >= 400) {
+    const data = envelope.data as { error?: { code?: string; message?: string } } | null;
+    const code = data?.error?.code ?? "request_failed";
+    const message = data?.error?.message ?? `The server returned HTTP ${envelope.status}.`;
+    throw new ApiError(message, envelope.status, code);
+  }
+  return envelope.data as T;
+}
+
 async function request<T>(
   method: string,
   path: string,
@@ -74,18 +94,9 @@ async function request<T>(
       idempotencyKey: idempotencyKey ?? null,
     });
   } catch (error) {
-    if (typeof error === "string" && error.toLowerCase().includes("sign-in has expired")) {
-      window.dispatchEvent(new CustomEvent("melojam:session-expired"));
-    }
-    throw error;
+    reportInvokeFailure(error);
   }
-  if (envelope.status >= 400) {
-    const data = envelope.data as { error?: { code?: string; message?: string } } | null;
-    const code = data?.error?.code ?? "request_failed";
-    const message = data?.error?.message ?? `The server returned HTTP ${envelope.status}.`;
-    throw new ApiError(message, envelope.status, code);
-  }
-  return envelope.data as T;
+  return unwrapEnvelope<T>(envelope);
 }
 
 function query(params: Record<string, string | number | boolean | null | undefined>): string {
@@ -105,6 +116,7 @@ export const api = {
     request<T>("POST", path, body, idempotencyKey),
   put: <T>(path: string, body?: unknown, idempotencyKey?: string) =>
     request<T>("PUT", path, body, idempotencyKey),
+  patch: <T>(path: string, body?: unknown) => request<T>("PATCH", path, body),
   delete: <T>(path: string, idempotencyKey?: string) =>
     request<T>("DELETE", path, undefined, idempotencyKey),
 };
@@ -155,6 +167,33 @@ export const media = {
   avatarDataUrl: (revision: number | null, size = 128) =>
     invoke<string>("avatar_data_url", { revision, size }),
   clearImageCache: () => invoke<void>("clear_image_cache"),
+};
+
+export const profileApi = {
+  settings: () => api.get<ProfileSettings>("/api/v1/profile/settings"),
+  updateSettings: (patch: ProfileSettingsUpdate) =>
+    api.patch<ProfileSettings>("/api/v1/profile/settings", patch),
+  uploadAvatar: async (bytesBase64: string, mediaType: string) => {
+    let envelope: ApiEnvelope;
+    try {
+      envelope = await invoke<ApiEnvelope>("profile_upload_avatar", {
+        bytesBase64,
+        mediaType,
+      });
+    } catch (error) {
+      reportInvokeFailure(error);
+    }
+    return unwrapEnvelope<AccountAvatar>(envelope);
+  },
+  deleteAvatar: async () => {
+    let envelope: ApiEnvelope;
+    try {
+      envelope = await invoke<ApiEnvelope>("profile_delete_avatar");
+    } catch (error) {
+      reportInvokeFailure(error);
+    }
+    return unwrapEnvelope<null>(envelope);
+  },
 };
 
 export type CatalogDirection = "asc" | "desc";

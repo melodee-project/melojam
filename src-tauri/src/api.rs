@@ -2,13 +2,14 @@ use std::fs;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use base64::Engine as _;
 use reqwest::{Client, Method, StatusCode};
 use serde_json::{json, Value};
 use url::Url;
 
 use crate::models::{
-    AccountSummary, DeviceCodeRequest, DeviceCodeResponse, DevicePollResult, DevicePrompt,
-    DeviceTokenResponse, ServerConfig, ServerProbe, SessionInfo,
+    AccountSummary, ApiResponse, DeviceCodeRequest, DeviceCodeResponse, DevicePollResult,
+    DevicePrompt, DeviceTokenResponse, ServerConfig, ServerProbe, SessionInfo,
 };
 use crate::store::{Store, OUTBOX_MAX_ATTEMPTS};
 
@@ -24,6 +25,8 @@ const KEYRING_SERVICE: &str = "dev.melojam.player";
 const CONFIG_KEY: &str = "server.config";
 const SCOPES_KEY: &str = "server.scopes";
 const USER_AGENT: &str = concat!("MeloJam/", env!("CARGO_PKG_VERSION"));
+const MAX_AVATAR_BYTES: usize = 10 * 1024 * 1024;
+const ALLOWED_AVATAR_MEDIA_TYPES: [&str; 2] = ["image/jpeg", "image/png"];
 
 #[derive(Clone)]
 pub struct ActiveSession {
@@ -520,6 +523,44 @@ impl SessionStore {
         Ok((content_type, bytes.to_vec()))
     }
 
+    pub async fn upload_avatar(
+        &self,
+        bytes: Vec<u8>,
+        media_type: &str,
+    ) -> Result<ApiResponse, String> {
+        let media_type = normalize_avatar_media_type(media_type)?;
+        validate_avatar_bytes(&bytes)?;
+        let session = self
+            .active()
+            .ok_or_else(|| "Sign in to your Melodee server first.".to_owned())?;
+        let response = session
+            .http
+            .post(session.api_url("/api/v1/profile/avatar"))
+            .bearer_auth(&session.token)
+            .header(reqwest::header::CONTENT_TYPE, media_type)
+            .body(bytes)
+            .timeout(Duration::from_secs(60))
+            .send()
+            .await
+            .map_err(|error| format!("Could not upload avatar: {error}"))?;
+        profile_avatar_response(response).await
+    }
+
+    pub async fn delete_avatar(&self) -> Result<ApiResponse, String> {
+        let session = self
+            .active()
+            .ok_or_else(|| "Sign in to your Melodee server first.".to_owned())?;
+        let response = session
+            .http
+            .delete(session.api_url("/api/v1/profile/avatar"))
+            .bearer_auth(&session.token)
+            .timeout(Duration::from_secs(30))
+            .send()
+            .await
+            .map_err(|error| format!("Could not remove avatar: {error}"))?;
+        profile_avatar_response(response).await
+    }
+
     pub async fn fetch_track_detail(
         &self,
         track_id: &str,
@@ -873,7 +914,7 @@ pub async fn probe_server(config: ServerConfig) -> Result<ServerProbe, String> {
         None
     } else {
         Some(format!(
-            "This server exposes API {version}. MeloJam requires Melodee API 1.13 or newer in the 1.x line."
+            "This server exposes API {version}. MeloJam requires Melodee API 1.16 or newer in the 1.x line."
         ))
     };
     Ok(ServerProbe {
@@ -892,12 +933,66 @@ fn api_version_supported(version: &str) -> bool {
         .filter_map(|part| part.parse::<u32>().ok());
     let major = parts.next().unwrap_or(0);
     let minor = parts.next().unwrap_or(0);
-    major == 1 && minor >= 13
+    major == 1 && minor >= 16
+}
+
+pub fn decode_avatar_upload(
+    bytes_base64: &str,
+    media_type: &str,
+) -> Result<(Vec<u8>, String), String> {
+    let media_type = normalize_avatar_media_type(media_type)?;
+    let encoded = bytes_base64.trim();
+    if encoded.len() > (MAX_AVATAR_BYTES.div_ceil(3) * 4) + 8 {
+        return Err("Avatars must be 10 MiB or smaller.".to_owned());
+    }
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(encoded)
+        .map_err(|_| "The avatar image could not be decoded.".to_owned())?;
+    validate_avatar_bytes(&bytes)?;
+    Ok((bytes, media_type))
+}
+
+fn normalize_avatar_media_type(media_type: &str) -> Result<String, String> {
+    let normalized = media_type.trim().to_ascii_lowercase();
+    if !ALLOWED_AVATAR_MEDIA_TYPES.contains(&normalized.as_str()) {
+        return Err("Avatars must be JPEG or PNG images.".to_owned());
+    }
+    Ok(normalized)
+}
+
+fn validate_avatar_bytes(bytes: &[u8]) -> Result<(), String> {
+    if bytes.is_empty() {
+        return Err("Choose an avatar image to upload.".to_owned());
+    }
+    if bytes.len() > MAX_AVATAR_BYTES {
+        return Err("Avatars must be 10 MiB or smaller.".to_owned());
+    }
+    Ok(())
+}
+
+async fn profile_avatar_response(response: reqwest::Response) -> Result<ApiResponse, String> {
+    let status = response.status();
+    let text = response.text().await.unwrap_or_default();
+    if status == StatusCode::UNAUTHORIZED {
+        return Err("Your Melodee sign-in has expired. Sign in again.".to_owned());
+    }
+    let data = if text.trim().is_empty() {
+        Value::Null
+    } else {
+        serde_json::from_str::<Value>(&text).unwrap_or_else(|_| json!({ "raw": text }))
+    };
+    Ok(ApiResponse {
+        status: status.as_u16(),
+        data,
+    })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{api_version_supported, normalized_base, resolve_media_url, validate_api_path};
+    use super::{
+        api_version_supported, decode_avatar_upload, normalized_base, resolve_media_url,
+        validate_api_path,
+    };
 
     #[test]
     fn normalizes_server_origins() {
@@ -998,11 +1093,23 @@ mod tests {
 
     #[test]
     fn requires_the_native_api_major_version() {
-        assert!(api_version_supported("1.13.0"));
-        assert!(api_version_supported("1.14.2"));
-        assert!(!api_version_supported("1.12.9"));
+        assert!(api_version_supported("1.16.0"));
+        assert!(api_version_supported("1.17.2"));
+        assert!(!api_version_supported("1.15.9"));
         assert!(!api_version_supported("2.0.0"));
         assert!(!api_version_supported("0.9.0"));
+    }
+
+    #[test]
+    fn validates_avatar_uploads_before_sending() {
+        assert!(decode_avatar_upload("not-base64", "image/png").is_err());
+        assert!(decode_avatar_upload("", "image/png").is_err());
+        assert!(decode_avatar_upload("aGVsbG8=", "image/gif").is_err());
+        let (bytes, media_type) = decode_avatar_upload("aGVsbG8=", "IMAGE/PNG").unwrap();
+        assert_eq!(bytes, b"hello");
+        assert_eq!(media_type, "image/png");
+        let oversized = "a".repeat(14 * 1024 * 1024);
+        assert!(decode_avatar_upload(&oversized, "image/jpeg").is_err());
     }
 
     #[test]

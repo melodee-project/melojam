@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  clearAvatarMemoryCache,
   clearMediaMemoryCache,
   getCachedMedia,
   loadCachedMedia,
@@ -47,5 +48,13 @@ describe("mediaCache", () => {
     const loader = vi.fn(async () => "fresh");
     await expect(loadCachedMedia("cached", loader)).resolves.toBe("fresh");
     expect(loader).toHaveBeenCalledTimes(1);
+  });
+
+  it("clears only avatar entries when the avatar changes", () => {
+    putCachedMedia("avatar:1:128", "old-avatar");
+    putCachedMedia("release:release-1:256", "cover");
+    clearAvatarMemoryCache();
+    expect(getCachedMedia("avatar:1:128")).toBeUndefined();
+    expect(getCachedMedia("release:release-1:256")).toBe("cover");
   });
 });

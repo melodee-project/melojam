@@ -14,7 +14,7 @@
   <a href="https://react.dev/"><img src="https://img.shields.io/badge/React-19-61DAFB.svg?style=flat-square" alt="React"></a>
   <a href="https://www.rust-lang.org/"><img src="https://img.shields.io/badge/Rust-1.88%2B-DEA584.svg?style=flat-square" alt="Rust 1.88+"></a>
   <a href="https://www.typescriptlang.org/"><img src="https://img.shields.io/badge/TypeScript-7-3178C6.svg?style=flat-square" alt="TypeScript"></a>
-  <a href="contracts/melodee-openapi-1.13.0.json"><img src="https://img.shields.io/badge/Melodee_API-1.13%2B-6B4FBB.svg?style=flat-square" alt="Melodee Native API 1.13+"></a>
+  <a href="contracts/melodee-openapi-1.16.0.json"><img src="https://img.shields.io/badge/Melodee_API-1.16%2B-6B4FBB.svg?style=flat-square" alt="Melodee Native API 1.16+"></a>
 </p>
 
 <p align="center">
@@ -30,7 +30,7 @@
   <img src="docs/assets/readme/home.webp" alt="MeloJam home screen showing the library hero, recently played row, playlists and the persistent player bar" width="1000">
 </p>
 
-MeloJam is a from-scratch Tauri 2 client for the Melodee Native API. It brings the catalog, artwork, playlists, favorites and listening history into a focused desktop app with native playback, a persistent queue, six theme families in light and dark, and the listener's own avatar.
+MeloJam is a from-scratch Tauri 2 client for the Melodee Native API. It brings the catalog, artwork, playlists, favorites and listening history into a focused desktop app with native playback, a persistent queue, six theme families in light and dark, and the listener's own editable profile and avatar.
 
 This is version **2026.12.1**. It is a working, Linux-tested implementation of the player, not a finished clone of every music-player feature. The [Status and limitations](#status-and-limitations) section spells out what is in place and what is not.
 
@@ -38,7 +38,7 @@ This is version **2026.12.1**. It is a working, Linux-tested implementation of t
 
 ### Your server, without the browser
 
-- Connect to any Melodee **1.13+** server in the 1.x line.
+- Connect to any Melodee **1.16+** server in the 1.x line.
 - Sign in with Melodee's browser-approved device authorization flow. The app opens the server's Auth UI, you approve a short code, and the player receives a scoped credential.
 - Request only the listener scopes it needs: `catalog.read`, `catalog.favorite.write`, `playback.report`, `listener.read`, `listener.write`.
 - Store the session credential in the OS credential store. It never enters the webview, a URL or a log.
@@ -48,7 +48,7 @@ This is version **2026.12.1**. It is a working, Linux-tested implementation of t
 ### Browse and find
 
 - **Home** with a live library hero, recently played, randomized picks, and favorite releases and artists.
-- **Search** across artists, releases and tracks with type tabs and cursor-paged results.
+- **Search** across artists, releases and tracks with type tabs, server-provided result counts where available, and cursor-paged results.
 - **Library** for artists, releases and tracks, with cursor-paged loading, newest-first artists and releases, and sortable track lists.
 - **Artist** and **Release** detail pages with large artwork, metadata and playable track lists.
 - **Favorites** for tracks, releases and artists, with optimistic heart toggles that roll back when the server refuses a change.
@@ -90,6 +90,7 @@ This is version **2026.12.1**. It is a working, Linux-tested implementation of t
 - Six authored themes: **Graphite, Tide, Ember, Iris, Moss, Paper**, each with a light and a dark palette. Mode selection supports System, Light and Dark.
 - Comfortable or compact density, an optional ambient artwork wash in Now Playing and page heroes, and a dedicated theme preview grid in Settings.
 - The current user's custom avatar appears in the sidebar account card, on Home as a greeting portrait, on the expanded Now Playing view, in Settings, and on action-feedback toasts such as "Added to favorites". Avatar state refreshes from `/api/v1/auth/principal`, and the avatar cache is keyed by revision.
+- Edit your listener profile from Settings: display name, public-profile visibility, tagline, verified email display, website URL display, public profile link copy/open, and custom avatar upload or removal. The editor reads and updates the Melodee profile settings endpoints and validates fields and avatar size/type before sending.
 - The MeloJam play-wave badge is the tray icon and the in-app brand mark. The tray menu offers Show and Quit. The vector source is at [assets/logo/melojam-logo.svg](assets/logo/melojam-logo.svg).
 
 ### Built to stay responsive
@@ -102,7 +103,7 @@ This is version **2026.12.1**. It is a working, Linux-tested implementation of t
 
 ## Status and limitations
 
-**Validated on Linux** against a local Melodee 1.13.0 stack, using a dedicated non-admin `Player Test` account and a 500-entry playlist built from 500 unique catalog tracks. The exact checks and measured results are in [docs/VALIDATION.md](docs/VALIDATION.md).
+**Validated on Linux** against a local Melodee stack, using a dedicated non-admin `Player Test` account and a 500-entry playlist built from 500 unique catalog tracks. The original end-to-end run was captured against Native API 1.13.0; the repository now pins and requires the **1.16.0** contract, with the update and its verification status recorded in [docs/VALIDATION.md](docs/VALIDATION.md).
 
 | Platform | Status |
 | --- | --- |
@@ -117,6 +118,7 @@ The [CI workflow](.github/workflows/ci.yml) runs type-checking, frontend tests, 
 - Equalizer, crossfade, sample-accurate gapless playback and a real audio visualizer. Track transitions are prefetched and automatic, but are not claimed as bit-accurate gapless.
 - Pin controls and artist star ratings. The API supports both; the UI exposes no pin controls and deliberately omits artist ratings.
 - Concert-specific metadata authoring; concert playlists with existing tracks are displayed and played read-only.
+- Live in-app profile editing against Melodee 1.16. The editor and avatar commands are implemented for the 1.15+ profile API, but Melodee 1.16 permits only interactive browser sessions on `/profile/settings` and `/profile/avatar` mutations. A device-grant session shows a read-only notice and the "Manage account on Melodee" link until the server allows device credentials for those routes.
 - Offline downloads beyond the transparent playback cache.
 - OS-level media-session integration, playback controls in the tray and a mini-player window. The tray currently offers Show and Quit.
 - Signed installers, and packaged builds validated on Windows and macOS. The repository contains the target configuration and platform icons, but this release was only exercised on Linux. See the verification record for what was and was not exercised.
@@ -125,7 +127,7 @@ The [CI workflow](.github/workflows/ci.yml) runs type-checking, frontend tests, 
 
 ### Melodee server
 
-- Melodee API **1.13 or newer in the 1.x line**.
+- Melodee API **1.16 or newer in the 1.x line**.
 - The browser Auth UI with the device approval page (`/auth/device`).
 - MeloJam's default device client ID, `melojam`, must be allowed by the server's device authorization configuration. This is an operator setting, not a server code change. For example, set:
 
@@ -243,7 +245,7 @@ src-tauri/src/               Rust core
   player.rs                  queue scheduler, audio worker, cache, reports
   store.rs                   SQLite settings, queue, outbox
   models.rs                  shared wire types
-contracts/                   pinned OpenAPI 1.13.0 artifact
+contracts/                   pinned OpenAPI 1.16.0 artifact
 docs/
   DEVELOPMENT.md             local stack, test account, build environment, WebDriver loop, API notes
   VALIDATION.md              verification record and unverified areas
@@ -291,7 +293,7 @@ The gates run whitespace and repository hygiene checks, then the same frontend t
 
 The [CI workflow](.github/workflows/ci.yml) runs type-checking, frontend tests, the web build, Rust formatting, clippy and Rust tests on Ubuntu, Windows and macOS. It does not build packaged installers or sign artifacts.
 
-Rust tests cover server-origin/TLS and API-path validation, API version gates, queue scheduling, repeat/shuffle rules, shuffled starts, the history cap, account-scoped SQLite queues, outbox retry limits, aspect-ratio-preserving artwork resizing and the embedded tray icon asset. Frontend Vitest tests cover formatting, the media cache, theme parsing, API helpers, dynamic count formatting, MQL diagnostics, evaluation snapshot enrichment and legacy evaluation fallback. The live WebDriver checks and measured 500-track results are in [docs/VALIDATION.md](docs/VALIDATION.md).
+Rust tests cover server-origin/TLS and API-path validation, API version gates, avatar upload validation, queue scheduling, repeat/shuffle rules, shuffled starts, the history cap, account-scoped SQLite queues, outbox retry limits, aspect-ratio-preserving artwork resizing and the embedded tray icon asset. Frontend Vitest tests cover formatting, the media cache, theme parsing, API helpers, profile update validation and PATCH payloads, avatar API commands, the profile editor form and device-credential refusal state, dynamic count formatting, MQL diagnostics, evaluation snapshot enrichment and legacy evaluation fallback. The live WebDriver checks and measured 500-track results are in [docs/VALIDATION.md](docs/VALIDATION.md).
 
 ## Documentation
 
@@ -299,7 +301,7 @@ Rust tests cover server-origin/TLS and API-path validation, API version gates, q
 - [Verification record](docs/VALIDATION.md): automated checks, end-to-end checks, production smoke and unverified areas.
 - [Changelog](CHANGELOG.md): release history in Keep a Changelog format with Calendar Versioning (`YYYY.MM.MICRO`).
 - [Agent instructions](AGENTS.md): release versioning and changelog conventions.
-- [Pinned Melodee OpenAPI contract](contracts/melodee-openapi-1.13.0.json): the API shape MeloJam targets.
+- [Pinned Melodee OpenAPI contract](contracts/melodee-openapi-1.16.0.json): the API shape MeloJam targets.
 - [Brand vector](assets/logo/melojam-logo.svg): the play-wave mark used by the app and tray icon.
 
 ## Contributing and support

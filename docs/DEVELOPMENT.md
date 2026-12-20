@@ -5,7 +5,7 @@
 The player was developed and verified against the local Melodee development installation in `/home/steven/src/melodee-project/melodee`.
 
 - Origin: `https://melodee.localhost:8443`
-- API contract: `1.13.0`
+- API contract: `1.16.0` (pinned at `contracts/melodee-openapi-1.16.0.json`)
 - Auth UI: `https://melodee.localhost:8443/auth/login`
 - Approval page: `https://melodee.localhost:8443/auth/device`
 - Mailpit: <http://127.0.0.1:8025>
@@ -31,7 +31,7 @@ A dedicated non-admin listener is used for development so the operator's listeni
 - Custom avatar: `assets/player-test-avatar.png`
 - Account public ID: `11111111-2222-4333-8444-555555555555`
 
-The account and its verified email contact were created directly in the local development database (the same mechanism the Melodee developer scripts use for disposable accounts), not through production APIs. Its device grants request only the five listener scopes used by the app. A temporary `admin_accounts` capability was granted only long enough to upload the avatar through the supported admin endpoint and was revoked immediately afterwards.
+The account and its verified email contact were created directly in the local development database (the same mechanism the Melodee developer scripts use for disposable accounts), not through production APIs. Its device grants request only the five listener scopes used by the app. The historical custom avatar was uploaded with a temporary `admin_accounts` capability that was revoked immediately afterwards; the app now uses the self-service `POST/DELETE /api/v1/profile/avatar` commands when the server permits the device credential.
 
 The development stack also contains disposable test data created during verification:
 
@@ -113,7 +113,10 @@ formatting and whitespace are checked, not fixed.
 ## API notes discovered during implementation
 
 - Device-grant credentials can read `/api/v1/auth/principal` but are refused by `/api/v1/profile`, `/api/v1/auth/preferences` and other interactive-only routes. The app therefore uses `/auth/principal` for display name and avatar revision and the native listener endpoints for everything else.
-- The artwork and avatar endpoints accept the device credential. Playlist artwork is owner-authorized when the playlist is private.
+- The artwork and `GET /api/v1/profile/avatar` endpoints accept the device credential. Playlist artwork is owner-authorized when the playlist is private.
+- Contract 1.15 added self-service profile settings (`GET/PATCH /api/v1/profile/settings`) and avatar upload/removal (`POST/DELETE /api/v1/profile/avatar`). Contract 1.16 marks the settings surface as interactive-only and requires recent interactive authentication (five minutes) for mutations; the server's API tests explicitly return `403` for automation/device credentials on both `GET` and `PATCH /api/v1/profile/settings`. MeloJam implements the editor, validation, raw avatar upload and cache refresh commands against this contract, and Settings shows a read-only explanation plus the Melodee account link when the server refuses the device credential. Live editing requires a server change allowing account-scoped device credentials (or a new step-up flow).
+- The editor sends only changed fields. Clearing tagline, selected email or website sends an explicit JSON `null`; omitted fields are left unchanged. The selected email must be an active verified contact on the Melodee account; the client validates the address format but the server remains the authority. Avatar uploads are base64-decoded in Rust, limited to JPEG/PNG and 10 MiB, sent as a raw body with `Content-Type`, and clear the account-scoped avatar cache and principal/settings queries on success.
+- The contract 1.15/1.16 additions used by the player include sorted catalog cursors (`sort`/`direction`), `Search.counts`, `ReleaseDetail.aliases` and `Release.hasPrimaryArtwork`. Administrative alias and sidecar-inspector operations remain unavailable through the player gateway.
 - A playlist entry occurrence can have missing representative artist metadata when the same track is repeated; the playlist UI fills those fields from a sibling occurrence of the same track and playback refreshes them from the track detail.
 - Playlist summary `entryCount` is the stored entry count and is always `0` for a dynamic definition. The client resolves dynamic counts with a short-lived evaluation session: active policy-backed definitions create, read and cancel a session; legacy definitions page the detail `evaluated` field up to ten 100-item pages. Count jobs are serialized and cached.
 - Dynamic detail creates an evaluation, reads the ordered snapshot for titles, durations, availability and artist/release names, and cancels the session. It falls back to ordered evaluation pages when snapshot export is unavailable. Legacy definitions use the legacy detail evaluation in title order.

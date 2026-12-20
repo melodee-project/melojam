@@ -45,4 +45,13 @@ export function clearMediaMemoryCache(): void {
   inflight.clear();
 }
 
+export function clearAvatarMemoryCache(): void {
+  for (const key of [...entries.keys()]) {
+    if (key.startsWith("avatar:")) entries.delete(key);
+  }
+  for (const key of [...inflight.keys()]) {
+    if (key.startsWith("avatar:")) inflight.delete(key);
+  }
+}
+
 export type { CacheEntry };

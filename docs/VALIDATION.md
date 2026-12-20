@@ -6,6 +6,10 @@ Server: local Melodee development stack, `https://melodee.localhost:8443`, Nativ
 Account: non-admin `Player Test` (`player-test@melodee.localhost`)
 Display: 1440 × 940 window on Linux/X11
 
+> **API 1.16 and profile-editing addendum:** the repository now pins the Melodee Native API **1.16.0** contract and requires API 1.16+ in the 1.x line (previously 1.13.0). Automated checks after this update passed: `pnpm typecheck`, `pnpm test:web` (**57 passed**, including profile validation/PATCH payloads, avatar commands, avatar cache clearing and ProfileEditor rendering/forbidden-state checks), `pnpm build`, `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` (**27 passed**, including avatar upload validation and the 1.16 version gate), and `python3 scripts/do-prechecks.py`. Search now uses server-provided counts when present, and types cover `ReleaseDetail.aliases` and `Release.hasPrimaryArtwork`.
+>
+> **Profile-editing live verification is not claimed.** MeloJam implements the Settings profile editor, device-scoped profile settings reads/PATCH, avatar upload/removal commands and cache/principal refresh against the 1.15/1.16 contract. However, Melodee 1.16 denies device credentials on `GET/PATCH /api/v1/profile/settings` and requires recent interactive authentication for `POST/DELETE /api/v1/profile/avatar` (the server's API tests assert `403` for automation credentials). Against the current local server the app therefore renders the read-only restriction notice and the "Manage account on Melodee" link. Full live editing remains blocked on a Melodee server change; see `docs/DEVELOPMENT.md` and ADR-0095.
+
 > **Rebrand addendum:** This verification record was captured before the app was renamed to MeloJam. App-name and identifier references were updated for consistency, but the end-to-end window checks were not repeated after the rename. Post-rename verification re-ran `pnpm typecheck`, `pnpm test:web` (25 passed), `pnpm build`, `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` (21 passed) and a debug build; the rebuilt app was launched to confirm the new window title and onboarding lockup. The screenshots listed below still show the previous sidebar lockup.
 
 This record describes what was actually exercised during implementation. It is not a security audit or a release qualification. Items that were only code-reviewed are marked as such.
@@ -145,6 +149,7 @@ The local `Player Test` account was exercised through WebDriver using three disp
 - Accessibility audit with a screen reader and formal color-contrast tooling.
 - Equalizer, crossfade, offline downloads, OS media-session integration, pin controls, artist star ratings and mobile builds, which are not implemented in 0.2.0.
 - Admin catalog-template management, portable dynamic-definition import/export and community rating-sharing consent are outside the player UI; public active catalog templates remain readable and playable where the server exposes them.
+- Live profile editing and avatar replacement through the Tauri UI against the running server, because Melodee 1.16 refuses device credentials on the profile settings routes. The frontend API/validation/component paths and Rust upload validation are covered by unit tests only.
 
 ## Screenshots
 

@@ -102,6 +102,28 @@ impl ArtService {
         }));
     }
 
+    pub async fn clear_avatar_cache(&self) -> Result<(), String> {
+        let directory = self.account_directory().await?;
+        let mut entries = tokio::fs::read_dir(&directory)
+            .await
+            .map_err(|error| format!("Could not read the image cache: {error}"))?;
+        while let Some(entry) = entries
+            .next_entry()
+            .await
+            .map_err(|error| format!("Could not inspect the image cache: {error}"))?
+        {
+            let name = entry.file_name();
+            if name.to_string_lossy().starts_with("avatar-") {
+                if let Err(error) = tokio::fs::remove_file(entry.path()).await {
+                    if error.kind() != io::ErrorKind::NotFound {
+                        return Err(format!("Could not clear cached avatars: {error}"));
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub async fn clear_cache(&self) -> Result<(), String> {
         if tokio::fs::try_exists(&self.cache_root)
             .await

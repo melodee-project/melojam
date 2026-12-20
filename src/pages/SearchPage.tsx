@@ -69,6 +69,16 @@ export function SearchPage() {
   const typing = query !== debounced;
   const total = artists.length + releases.length + tracks.length;
   const hasResults = total > 0;
+  const counts = tab === "all" ? all?.counts : typedPages[0]?.counts;
+  const totalCount = counts ? counts.artists + counts.releases + counts.tracks : null;
+
+  function tabCount(id: Tab): number | null {
+    if (!counts) return null;
+    if (id === "artists") return counts.artists;
+    if (id === "releases") return counts.releases;
+    if (id === "tracks") return counts.tracks;
+    return totalCount;
+  }
 
   return (
     <div className="page search-page">
@@ -108,7 +118,7 @@ export function SearchPage() {
               onClick={() => setTab(item.id)}
             >
               {item.label}
-              {item.id === "all" && all && tab === "all" ? <span>{all.artists.length + all.releases.length + all.tracks.length}</span> : null}
+              {tabCount(item.id) !== null ? <span>{tabCount(item.id)}</span> : null}
             </button>
           ))}
         </div>

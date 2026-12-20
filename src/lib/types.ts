@@ -31,6 +31,8 @@ export type Release = {
   createdAtMillis?: number;
   /** Epoch milliseconds when the Release record was last updated. */
   updatedAtMillis?: number;
+  /** Whether a current primary artwork exists for this release. */
+  hasPrimaryArtwork?: boolean;
 };
 
 export type Page<T> = {
@@ -44,11 +46,24 @@ export type SearchCursors = {
   tracks?: string | null;
 };
 
+export type SearchCounts = {
+  artists: number;
+  releases: number;
+  tracks: number;
+};
+
 export type SearchResults = {
   artists: Artist[];
   releases: Release[];
   tracks: Track[];
   nextCursors: SearchCursors;
+  counts?: SearchCounts;
+};
+
+export type ReleaseAlias = {
+  id: string;
+  name: string;
+  scope: string;
 };
 
 export type TrackMembershipRef = {
@@ -69,6 +84,8 @@ export type ReleaseDetail = Release & {
   }>;
   trackCount: number;
   runtimeMs?: number | null;
+  runtimeKnownTrackCount?: number;
+  aliases?: ReleaseAlias[];
   listenerState?: ListenerState;
 };
 
@@ -350,6 +367,38 @@ export type Principal = {
   automationScopes?: string[] | null;
   authenticatedAtMillis?: number | null;
   avatarRevision?: number | null;
+};
+
+export type ProfileSettings = {
+  profileKey: string;
+  profilePath: string;
+  emailPath: string | null;
+  isPublic: boolean;
+  displayName: string;
+  tagline: string | null;
+  showEmail: boolean;
+  email: string | null;
+  websiteUrl: string | null;
+  showWebsiteUrl: boolean;
+  avatarRevision: number | null;
+  updatedAtMillis: number;
+};
+
+export type ProfileSettingsUpdate = {
+  isPublic?: boolean;
+  displayName?: string;
+  tagline?: string | null;
+  showEmail?: boolean;
+  email?: string | null;
+  websiteUrl?: string | null;
+  showWebsiteUrl?: boolean;
+};
+
+export type AccountAvatar = {
+  revision: number;
+  width: number;
+  height: number;
+  mediaType: "image/jpeg" | "image/png";
 };
 
 export type Profile = {

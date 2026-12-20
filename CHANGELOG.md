@@ -10,8 +10,16 @@ versions were not tagged or published.
 
 ## [Unreleased]
 
+### Added
+- **Settings → Your account** now edits your listener profile through Melodee's profile settings API: display name, public-profile visibility, tagline, verified email display, website URL display, public profile link copy/open, and JPEG/PNG avatar upload or removal with local validation and cache/principal refresh (Melodee ADR-0095). When the server refuses profile changes for a device credential, the editor explains the restriction and keeps the Melodee account link available.
+- Search tabs show server-provided result counts when the server includes them, and the client types cover the 1.16 `ReleaseDetail.aliases` and `Release.hasPrimaryArtwork` additions.
+
 ### Changed
+- Updated the pinned Melodee Native API contract from **1.13.0** to **1.16.0** and raised the minimum supported server to **API 1.16+** in the 1.x line (Melodee ADR-0016). Documentation, the pinned contract badge and the verification notes now reflect 1.16.
 - **Library** → **Releases** now shows the most recently updated Releases first and **Library** → **Artists** shows the newest Artists added to the catalog first. The lists use the server's catalog `sort`/`direction` parameters and sorted cursors (Melodee ADR-0016); servers without those additive parameters keep their previous order.
+
+### Fixed
+- Avatar uploads and removals clear only cached avatar entries and invalidate the principal/settings queries so the new picture or initials appear across the app immediately.
 
 ## [2026.12.1] - 2026-12-18
 

@@ -10,7 +10,7 @@ use tauri::menu::MenuBuilder;
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager, State};
 
-use crate::api::{probe_server as probe_server_impl, SessionStore};
+use crate::api::{decode_avatar_upload, probe_server as probe_server_impl, SessionStore};
 use crate::art::ArtService;
 use crate::models::{
     ApiResponse, DevicePollResult, DevicePrompt, EnqueueRequest, PlayTracksRequest, PlayerQueue,
@@ -162,6 +162,29 @@ async fn api_request(
         .session
         .api_request(&method, &path, body, idempotency_key.as_deref())
         .await
+}
+
+#[tauri::command]
+async fn profile_upload_avatar(
+    state: State<'_, Arc<Runtime>>,
+    bytes_base64: String,
+    media_type: String,
+) -> Result<ApiResponse, String> {
+    let (bytes, media_type) = decode_avatar_upload(&bytes_base64, &media_type)?;
+    let response = state.session.upload_avatar(bytes, &media_type).await?;
+    if response.status < 400 {
+        state.art.clear_avatar_cache().await?;
+    }
+    Ok(response)
+}
+
+#[tauri::command]
+async fn profile_delete_avatar(state: State<'_, Arc<Runtime>>) -> Result<ApiResponse, String> {
+    let response = state.session.delete_avatar().await?;
+    if response.status < 400 {
+        state.art.clear_avatar_cache().await?;
+    }
+    Ok(response)
 }
 
 #[tauri::command]
@@ -352,6 +375,8 @@ pub fn run() {
             session_info,
             last_server_config,
             api_request,
+            profile_upload_avatar,
+            profile_delete_avatar,
             artwork_data_url,
             avatar_data_url,
             clear_image_cache,

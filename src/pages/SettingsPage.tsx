@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import {
   Check,
-  ExternalLink,
   HardDrive,
   Info,
   LoaderCircle,
@@ -14,7 +13,7 @@ import {
   UserRound,
 } from "lucide-react";
 import { getVersion } from "@tauri-apps/api/app";
-import { auth, errorMessage, media } from "../lib/api";
+import { errorMessage, media } from "../lib/api";
 import { useAccountStore } from "../lib/account";
 import { clearMediaMemoryCache } from "../lib/mediaCache";
 import { resolveMode, THEMES, useAppearanceStore } from "../lib/theme";
@@ -22,6 +21,7 @@ import type { ModePreference } from "../lib/types";
 import { notify } from "../lib/toast";
 import type { SessionInfo } from "../lib/types";
 import { Avatar } from "../components/Avatar";
+import { ProfileEditor } from "../components/ProfileEditor";
 
 type Props = {
   session: SessionInfo;
@@ -65,12 +65,6 @@ export function SettingsPage({ session, onSignOut }: Props) {
     } finally {
       setClearing(false);
     }
-  }
-
-  function openAccount() {
-    void auth.openExternal(`${session.serverUrl}/auth/account`).catch((error) => {
-      notify("Could not open the browser", errorMessage(error), "error");
-    });
   }
 
   const displayName = account?.displayName ?? session.account.displayName;
@@ -173,7 +167,7 @@ export function SettingsPage({ session, onSignOut }: Props) {
           </div>
         </section>
 
-        <section className="settings-card">
+        <section className="settings-card settings-card--wide">
           <header className="settings-card__header">
             <div>
               <span className="eyebrow eyebrow--muted">Signed in</span>
@@ -187,10 +181,8 @@ export function SettingsPage({ session, onSignOut }: Props) {
               <span>{new URL(session.serverUrl).host}</span>
             </div>
           </div>
-          <p className="settings-card__lead">Your avatar and name come straight from Melodee. Change them in your account page and they will refresh here.</p>
-          <button type="button" className="button button--quiet" onClick={openAccount}>
-            <ExternalLink size={16} /> Manage account on Melodee
-          </button>
+          <p className="settings-card__lead">Your display name and avatar come from Melodee. Edit them here when your server permits device-credential profile changes.</p>
+          <ProfileEditor session={session} />
           <div className="scope-list">
             <span className="settings-card__sublabel"><ShieldCheck size={14} /> This device can</span>
             <div className="scope-chips">
@@ -227,7 +219,7 @@ export function SettingsPage({ session, onSignOut }: Props) {
             <div><dt>App</dt><dd>MeloJam {appVersion}</dd></div>
             <div><dt>Server</dt><dd>{session.serverUrl}</dd></div>
             <div><dt>Client ID</dt><dd>{session.clientId}</dd></div>
-            <div><dt>Native API</dt><dd>Melodee 1.x</dd></div>
+            <div><dt>Native API</dt><dd>Melodee 1.16+</dd></div>
           </dl>
           <button type="button" className="button button--quiet button--danger-quiet" onClick={onSignOut}>
             <LogOut size={16} /> Sign out of Melodee
