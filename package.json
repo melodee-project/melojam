@@ -1,7 +1,7 @@
 {
   "name": "melojam",
   "private": true,
-  "version": "2026.12.1",
+  "version": "2026.12.2",
   "type": "module",
   "description": "A native, art-first desktop player for the Melodee music server",
   "license": "MIT",

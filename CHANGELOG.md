@@ -10,6 +10,8 @@ versions were not tagged or published.
 
 ## [Unreleased]
 
+## [2026.12.2] - 2026-12-23
+
 ### Added
 - Native media-key and desktop media-control support through `souvlaki` 0.9: MPRIS on Linux (Cinnamon, GNOME, KDE, Xfce, MATE and other freedesktop desktops), Now Playing/Control Center on macOS and System Media Transport Controls on Windows. Publishes title, artist, album, duration, playback state/position, volume/shuffle where supported and cached cover artwork; Play/Pause, Next, Previous, Stop and Seek commands drive the player queue. Focused-window keyboard fallbacks handle `MediaPlayPause`, `MediaTrackNext`, `MediaTrackPrevious`/`MediaPreviousTrack` and `MediaStop`.
 - Native operating-system notifications when playback actually starts a new track, configurable in **Settings → Notifications** (off by default; **Background only** or **Always**) with a test-notification action. Notifications include track title and artist/release plus cover artwork: Linux uses freedesktop D-Bus `image-path` hints with a distinct app icon (validated against Fedora 45 Cinnamon), macOS and Windows use native image support. Pause/resume, seeks, prefetches, restores and repeat-one replays of the same occurrence do not notify, and notification failures never interrupt playback.
@@ -49,5 +51,6 @@ versions were not tagged or published.
 - Search's all-results and typed-result queries use distinct cache keys, fixing the initial mixed-search render crash.
 - Artwork resizing preserves aspect ratio, and the embedded tray icon asset is validated by the Rust test suite.
 
-[Unreleased]: https://github.com/melodee-project/melojam/compare/v2026.12.1...HEAD
+[Unreleased]: https://github.com/melodee-project/melojam/compare/v2026.12.2...HEAD
+[2026.12.2]: https://github.com/melodee-project/melojam/releases/tag/v2026.12.2
 [2026.12.1]: https://github.com/melodee-project/melojam/releases/tag/v2026.12.1
