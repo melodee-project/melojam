@@ -23,20 +23,17 @@ jobs:
               src-tauri/target/release/bundle/deb/*.deb
               src-tauri/target/release/bundle/rpm/*.rpm
               src-tauri/target/release/bundle/appimage/*.AppImage
-            rust_targets: ""
             build_args: ""
           - name: windows-x64
             os: windows-latest
             artifact_paths: |
               src-tauri/target/release/bundle/msi/*.msi
               src-tauri/target/release/bundle/nsis/*.exe
-            rust_targets: ""
             build_args: ""
           - name: macos-universal
             os: macos-15-intel
             artifact_paths: |
               src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
-            rust_targets: "x86_64-apple-darwin aarch64-apple-darwin"
             build_args: "--target universal-apple-darwin"
     steps:
       - uses: actions/checkout@v7
@@ -51,8 +48,10 @@ jobs:
           cache: pnpm
 
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.rust_targets }}
+
+      - name: Add macOS universal Rust targets
+        if: runner.os == 'macOS'
+        run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
 
       - uses: swatinem/rust-cache@v2
         with:
