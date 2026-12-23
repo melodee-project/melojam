@@ -15,6 +15,7 @@ import type {
   ListeningStats,
   MqlRegistry,
   MqlValidation,
+  NotificationSettings,
   Page,
   Playlist,
   PlaylistCount,
@@ -195,6 +196,14 @@ export const profileApi = {
     }
     return unwrapEnvelope<null>(envelope);
   },
+};
+
+export const notificationApi = {
+  settings: () => invoke<NotificationSettings>("notification_settings_get"),
+  updateSettings: (settings: NotificationSettings) =>
+    invoke<NotificationSettings>("notification_settings_set", { settings }),
+  sendTest: (track?: QueueTrack | null) =>
+    invoke<void>("notification_send_test", { track: track ?? null }),
 };
 
 export type CatalogDirection = "asc" | "desc";

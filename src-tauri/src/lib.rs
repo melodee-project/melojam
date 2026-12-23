@@ -1,6 +1,7 @@
 mod api;
 mod art;
 mod models;
+mod notifications;
 mod player;
 mod store;
 
@@ -14,14 +15,16 @@ use crate::api::{decode_avatar_upload, probe_server as probe_server_impl, Sessio
 use crate::art::ArtService;
 use crate::models::{
     ApiResponse, DevicePollResult, DevicePrompt, EnqueueRequest, PlayTracksRequest, PlayerQueue,
-    PlayerSnapshot, RepeatMode, ServerConfig, ServerProbe, SessionInfo,
+    PlayerSnapshot, QueueTrack, RepeatMode, ServerConfig, ServerProbe, SessionInfo,
 };
+use crate::notifications::{prepare_app_icon, NotificationService, NotificationSettings};
 use crate::player::PlayerService;
 use crate::store::Store;
 
 struct Runtime {
     session: Arc<SessionStore>,
     art: Arc<ArtService>,
+    notifications: Arc<NotificationService>,
     player: PlayerService,
 }
 
@@ -228,6 +231,27 @@ fn open_external(url: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn notification_settings_get(state: State<'_, Arc<Runtime>>) -> NotificationSettings {
+    state.notifications.settings()
+}
+
+#[tauri::command]
+fn notification_settings_set(
+    state: State<'_, Arc<Runtime>>,
+    settings: NotificationSettings,
+) -> Result<NotificationSettings, String> {
+    state.notifications.update_settings(settings)
+}
+
+#[tauri::command]
+async fn notification_send_test(
+    state: State<'_, Arc<Runtime>>,
+    track: Option<QueueTrack>,
+) -> Result<(), String> {
+    state.notifications.send_test(track.as_ref()).await
+}
+
+#[tauri::command]
 async fn player_state(state: State<'_, Arc<Runtime>>) -> Result<PlayerSnapshot, String> {
     Ok(state.player.snapshot().await)
 }
@@ -352,15 +376,25 @@ pub fn run() {
                 session.clone(),
                 data_dir.join("artwork-cache"),
             ));
+            let app_icon_path = prepare_app_icon(&data_dir);
+            let notifications = Arc::new(NotificationService::new(
+                store.clone(),
+                Some(art.clone()),
+                Some(app.handle().clone()),
+                app_icon_path,
+                app.config().identifier.clone(),
+            ));
             let player = PlayerService::with_app(
                 store,
                 session.clone(),
                 data_dir.join("playback-cache"),
                 Some(app.handle().clone()),
+                Some(notifications.clone()),
             );
             app.manage(Arc::new(Runtime {
                 session,
                 art,
+                notifications,
                 player,
             }));
             start_system_tray(app.handle());
@@ -382,6 +416,9 @@ pub fn run() {
             avatar_data_url,
             clear_image_cache,
             open_external,
+            notification_settings_get,
+            notification_settings_set,
+            notification_send_test,
             player_state,
             player_queue,
             player_play_tracks,

@@ -31,3 +31,8 @@ open = "5"
 rodio = { version = "0.23", default-features = false, features = ["playback", "symphonia-all", "symphonia-alac"] }
 anyhow = "1"
 thiserror = "2"
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = "5"
+
+[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
+notify-rust = "4.19"

@@ -9,6 +9,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::api::SessionStore;
+use crate::models::QueueTrack;
 
 const ARTWORK_CACHE_LIMIT_BYTES: u64 = 256 * 1024 * 1024;
 
@@ -48,6 +49,14 @@ impl ArtService {
         id: &str,
         size: u32,
     ) -> Result<String, String> {
+        let cache_path = self.artwork_jpeg_file(kind, id, size).await?;
+        let bytes = tokio::fs::read(&cache_path)
+            .await
+            .map_err(|error| format!("Could not read cached artwork: {error}"))?;
+        Ok(data_url(&bytes))
+    }
+
+    async fn artwork_jpeg_file(&self, kind: &str, id: &str, size: u32) -> Result<PathBuf, String> {
         if !matches!(kind, "artist" | "release" | "track" | "playlist") {
             return Err("Unsupported artwork type.".to_owned());
         }
@@ -62,13 +71,40 @@ impl ArtService {
         let size = clamp_size(size);
         let directory = self.account_directory().await?;
         let cache_path = directory.join(format!("{kind}-{id}-{size}.jpg"));
-        if let Ok(bytes) = tokio::fs::read(&cache_path).await {
-            return Ok(data_url(&bytes));
+        if tokio::fs::try_exists(&cache_path).await.unwrap_or(false) {
+            return Ok(cache_path);
         }
         let (content_type, bytes) = self.session.fetch_artwork(kind, id).await?;
         let jpeg = process_image(bytes, content_type.as_deref(), size).await?;
-        self.cache_image(&cache_path, &jpeg).await;
-        Ok(data_url(&jpeg))
+        self.cache_image(&cache_path, &jpeg).await?;
+        Ok(cache_path)
+    }
+
+    /// Resolve a local, resized artwork file suitable for an OS notification.
+    /// The first available candidate wins; the caller falls back to the app icon
+    /// when no track artwork can be resolved.
+    pub async fn notification_artwork_path(&self, track: &QueueTrack) -> Result<PathBuf, String> {
+        let mut candidates: Vec<(&str, String)> = Vec::new();
+        if let Some(release_id) = track
+            .release_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
+            candidates.push(("release", release_id.to_owned()));
+        }
+        let track_id = track.id.trim();
+        if !track_id.is_empty() {
+            candidates.push(("track", track_id.to_owned()));
+        }
+        let mut last_error = "No artwork is available for this track.".to_owned();
+        for (kind, id) in candidates {
+            match self.artwork_jpeg_file(kind, &id, 512).await {
+                Ok(path) => return Ok(path),
+                Err(error) => last_error = error,
+            }
+        }
+        Err(last_error)
     }
 
     pub async fn avatar_data_url(
@@ -86,20 +122,20 @@ impl ArtService {
         }
         let (content_type, bytes) = self.session.fetch_avatar().await?;
         let jpeg = process_image(bytes, content_type.as_deref(), size).await?;
-        self.cache_image(&cache_path, &jpeg).await;
+        self.cache_image(&cache_path, &jpeg).await?;
         Ok(data_url(&jpeg))
     }
 
-    async fn cache_image(&self, cache_path: &Path, bytes: &[u8]) {
-        if let Err(error) = atomic_write(cache_path, bytes).await {
-            eprintln!("warning: could not cache image: {error}");
-            return;
-        }
+    async fn cache_image(&self, cache_path: &Path, bytes: &[u8]) -> Result<(), String> {
+        atomic_write(cache_path, bytes)
+            .await
+            .map_err(|error| format!("Could not cache image: {error}"))?;
         let root = self.cache_root.clone();
         let protected = cache_path.to_path_buf();
         drop(tokio::task::spawn_blocking(move || {
             let _ = prune_artwork_cache(&root, &protected);
         }));
+        Ok(())
     }
 
     pub async fn clear_avatar_cache(&self) -> Result<(), String> {

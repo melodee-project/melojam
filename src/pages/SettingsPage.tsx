@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import {
+  Bell,
   Check,
   HardDrive,
   Info,
@@ -21,6 +22,7 @@ import type { ModePreference } from "../lib/types";
 import { notify } from "../lib/toast";
 import type { SessionInfo } from "../lib/types";
 import { Avatar } from "../components/Avatar";
+import { NotificationSettings } from "../components/NotificationSettings";
 import { ProfileEditor } from "../components/ProfileEditor";
 
 type Props = {
@@ -165,6 +167,20 @@ export function SettingsPage({ session, onSignOut }: Props) {
               </button>
             </div>
           </div>
+        </section>
+
+        <section className="settings-card settings-card--wide">
+          <header className="settings-card__header">
+            <div>
+              <span className="eyebrow eyebrow--muted">Desktop</span>
+              <h2><Bell size={21} /> Notifications</h2>
+            </div>
+          </header>
+          <p className="settings-card__lead">
+            Let MeloJam announce a new track with a native operating-system notification, including cover artwork
+            where your desktop supports it.
+          </p>
+          <NotificationSettings />
         </section>
 
         <section className="settings-card settings-card--wide">

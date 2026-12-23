@@ -22,6 +22,7 @@ use crate::models::{
     EnqueueRequest, PlayTracksRequest, PlayerQueue, PlayerSnapshot, QueueEntry, QueuePersisted,
     RepeatMode,
 };
+use crate::notifications::NotificationService;
 use crate::store::Store;
 
 const AUDIO_CACHE_LIMIT_BYTES: u64 = 2 * 1024 * 1024 * 1024;
@@ -39,6 +40,9 @@ enum AudioCommand {
 }
 
 enum AudioEvent {
+    Started {
+        generation: u64,
+    },
     Progress {
         generation: u64,
         position_ms: i64,
@@ -125,6 +129,7 @@ impl AudioWorker {
                 self.sink = Some(new_sink);
                 self.current_generation = Some(generation);
                 self.last_progress = Instant::now();
+                let _ = events.send(AudioEvent::Started { generation });
             }
             AudioCommand::Pause => {
                 if let Some(active_sink) = self.sink.as_ref() {
@@ -283,6 +288,7 @@ struct PlayerInner {
     detail_cache: Mutex<HashMap<String, (crate::models::TrackDetail, Instant)>>,
     download_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     app: Option<AppHandle>,
+    notifications: Option<Arc<NotificationService>>,
 }
 
 impl PlayerInner {
@@ -303,7 +309,7 @@ impl PlayerService {
     /// app handle. Production setup uses `with_app` so player state can be emitted.
     #[allow(dead_code)]
     pub fn new(store: Arc<Store>, session: Arc<SessionStore>, cache_dir: PathBuf) -> Self {
-        Self::with_app(store, session, cache_dir, None)
+        Self::with_app(store, session, cache_dir, None, None)
     }
 
     pub fn with_app(
@@ -311,6 +317,7 @@ impl PlayerService {
         session: Arc<SessionStore>,
         cache_dir: PathBuf,
         app: Option<AppHandle>,
+        notifications: Option<Arc<NotificationService>>,
     ) -> Self {
         let (events_tx, mut events_rx) = mpsc::unbounded_channel::<AudioEvent>();
         let commands = spawn_audio_worker(events_tx);
@@ -345,6 +352,7 @@ impl PlayerService {
             detail_cache: Mutex::new(HashMap::new()),
             download_locks: Mutex::new(HashMap::new()),
             app,
+            notifications,
         });
 
         // Apply the restored volume before anything can enqueue Play. The audio
@@ -355,6 +363,33 @@ impl PlayerService {
         tauri::async_runtime::spawn(async move {
             while let Some(event) = events_rx.recv().await {
                 match event {
+                    AudioEvent::Started { generation } => {
+                        let target = {
+                            let state = listener_inner.state.lock().await;
+                            if state.generation == generation {
+                                state.current.clone().and_then(|occurrence_id| {
+                                    current_entry(&state)
+                                        .map(|entry| (occurrence_id, entry.track.clone()))
+                                })
+                            } else {
+                                None
+                            }
+                        };
+                        if let Some((occurrence_id, track)) = target {
+                            if let Some(notifications) = listener_inner.notifications.clone() {
+                                tauri::async_runtime::spawn(async move {
+                                    if let Err(error) = notifications
+                                        .notify_track_started(&occurrence_id, &track)
+                                        .await
+                                    {
+                                        eprintln!(
+                                            "warning: could not show the track notification: {error}"
+                                        );
+                                    }
+                                });
+                            }
+                        }
+                    }
                     AudioEvent::Progress {
                         generation,
                         position_ms,
@@ -1206,17 +1241,20 @@ async fn load_and_play(
     if let Some(target_id) = prefetch {
         let prefetch_inner = inner.clone();
         tauri::async_runtime::spawn(async move {
-            let track_id = {
+            let next_track = {
                 let state = prefetch_inner.state.lock().await;
                 state
                     .queue
                     .iter()
                     .find(|entry| entry.occurrence_id == target_id)
-                    .map(|entry| entry.track.id.clone())
+                    .map(|entry| entry.track.clone())
             };
-            if let Some(track_id) = track_id {
-                if track_id != current_track_id(&prefetch_inner).await.unwrap_or_default() {
-                    let _ = prepare_audio_for_track(&prefetch_inner, generation, &track_id).await;
+            if let Some(track) = next_track {
+                if let Some(notifications) = prefetch_inner.notifications.clone() {
+                    notifications.prefetch_artwork(&track).await;
+                }
+                if track.id != current_track_id(&prefetch_inner).await.unwrap_or_default() {
+                    let _ = prepare_audio_for_track(&prefetch_inner, generation, &track.id).await;
                 }
             }
         });

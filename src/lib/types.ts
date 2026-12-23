@@ -441,6 +441,14 @@ export type ServerCapabilities = {
   favoritesReleases?: boolean;
 };
 
+
+export type NotificationMode = "backgroundOnly" | "always";
+
+export type NotificationSettings = {
+  enabled: boolean;
+  mode: NotificationMode;
+};
+
 export type SessionInfo = {
   serverUrl: string;
   clientId: string;

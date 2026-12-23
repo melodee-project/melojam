@@ -94,6 +94,12 @@ The package version is **2026.12.1**. The current source tree also contains unre
 - Edit your listener profile from Settings when the server permits device-credential profile writes: display name, public-profile visibility, tagline, verified email display, website URL display, public profile link copy/open, and custom avatar upload or removal. The editor reads and updates the Melodee profile settings endpoints, validates fields and avatar type, and follows the server-advertised `maxArtworkBytes` limit (50 MiB by default) before sending.
 - The MeloJam play-wave badge is the tray icon and the in-app brand mark. The tray menu offers Show and Quit. The vector source is at [assets/logo/melojam-logo.svg](assets/logo/melojam-logo.svg).
 
+### Desktop notifications
+
+- Optional native operating-system notifications when a new track actually starts playing. Settings offers **Background only** (default when enabled) or **Always**, plus a **Send test notification** action; notifications are off until enabled.
+- Notifications include track title and artist/release, with the cover artwork where the desktop supports it: freedesktop `image-path` hints on Linux (including Cinnamon, GNOME, KDE and other Notification-spec daemons), and native image support on macOS and Windows. Missing or slow artwork falls back to the MeloJam app icon without blocking playback.
+- Auto-advance, Next, Previous, shuffle and queue selection notify; pause/resume, seeks, prefetches, session restores and repeat-one replays of the same occurrence do not. Notification failures never interrupt playback.
+
 ### Built to stay responsive
 
 - The queue lives in Rust, not in React state. The frontend hydrates once and then listens for lightweight `player:state` events from the Rust core, fetching the 500-entry queue only when its revision changes.
@@ -104,7 +110,7 @@ The package version is **2026.12.1**. The current source tree also contains unre
 
 ## Status and limitations
 
-**Validated on Linux** against a local Melodee stack, using a dedicated non-admin `Player Test` account and a 500-entry playlist built from 500 unique catalog tracks. The original end-to-end run was captured against Native API 1.13.0 during the 0.2.0 development pass. The current source tree pins and requires the **1.17.0** contract; later changes, including API 1.17 capabilities, the profile/avatar editor and the dependency refresh, are covered by automated checks but their live UI paths were not re-run end-to-end. See [docs/VALIDATION.md](docs/VALIDATION.md) for the verification record.
+**Validated on Linux** against a local Melodee stack, using a dedicated non-admin `Player Test` account and a 500-entry playlist built from 500 unique catalog tracks. The original end-to-end run was captured against Native API 1.13.0 during the 0.2.0 development pass. The current source tree pins and requires the **1.17.0** contract; later changes, including API 1.17 capabilities, the profile/avatar editor, desktop notifications and the dependency refresh, are covered by automated checks, while later live UI paths were not re-run end-to-end. Native track notifications have a Linux freedesktop backend with cover-art hints verified against the Fedora 45 Cinnamon notification service; macOS and Windows backends are compile-checked but not live-validated on this host. See [docs/VALIDATION.md](docs/VALIDATION.md) for the verification record.
 
 | Platform | Status |
 | --- | --- |
@@ -122,6 +128,7 @@ The [CI workflow](.github/workflows/ci.yml) runs type-checking, frontend tests, 
 - Live profile/avatar editing from the app against Melodee 1.17. The editor and API commands exist for the 1.15+ profile API, but Melodee 1.17 restricts `/profile/settings` to interactive browser sessions and requires recent interactive authentication for profile-settings and avatar mutations. A device-grant session shows a read-only notice and the "Manage account on Melodee" link until the server permits device credentials for those routes.
 - Offline downloads beyond the transparent playback cache.
 - OS-level media-session integration, playback controls in the tray and a mini-player window. The tray currently offers Show and Quit.
+- Native notification click/action handling and updating an already-shown notification when artwork arrives late; Linux sandboxed `image-data` fallback for future Flatpak/Snap builds; live macOS and Windows notification validation.
 - Signed installers, and packaged builds validated on Windows and macOS. The repository contains the target configuration and platform icons, but this release was only exercised on Linux. See the verification record for what was and was not exercised.
 
 ## Requirements
@@ -183,11 +190,11 @@ Tauri runs `pnpm build` before bundling; run `pnpm build` alone when you only wa
 
 ### Local data and caches
 
-MeloJam stores state under the Tauri application-data directory (on Linux normally `~/.local/share/dev.melojam.player/`): `melojam.sqlite3` for the server profile, queue snapshot and retryable play outbox; `playback-cache/audio/` for the 2 GiB audio cache; and `artwork-cache/<account-hash>/` for the 256 MiB artwork and avatar cache. The bearer token stays in the OS credential store under service `dev.melojam.player` rather than in these files. See [Development notes](docs/DEVELOPMENT.md#where-local-state-lives).
+MeloJam stores state under the Tauri application-data directory (on Linux normally `~/.local/share/dev.melojam.player/`): `melojam.sqlite3` for the server profile, notification settings, queue snapshot and retryable play outbox; `playback-cache/audio/` for the 2 GiB audio cache; `artwork-cache/<account-hash>/` for the 256 MiB artwork and avatar cache; and `notifications/melojam-notification.png` for the local app mark used by Linux freedesktop notifications. The bearer token stays in the OS credential store under service `dev.melojam.player` rather than in these files. See [Development notes](docs/DEVELOPMENT.md#where-local-state-lives).
 
 ## Screenshots
 
-These images were captured from a running MeloJam Tauri window on Linux during the 0.2.0 development pass, connected to the local Melodee development stack with a disposable test account. Later unreleased Settings and profile-editor changes are not shown.
+These images were captured from a running MeloJam Tauri window on Linux during the 0.2.0 development pass, connected to the local Melodee development stack with a disposable test account. Later unreleased Settings, notification and profile-editor changes are not shown.
 
 <p align="center">
   <img src="docs/assets/readme/tour.gif" alt="Animated tour of MeloJam: Home, Now Playing, a 500-song playlist and a smart playlist" width="1000">
@@ -231,6 +238,7 @@ Tauri 2 Rust core
 - **Desktop shell:** Tauri 2, Rust 1.92+, WebKit/WebView2
 - **Frontend:** React, TypeScript, Vite, TanStack Query, Zustand, React Router
 - **Audio and storage:** Rodio 0.23 (CPAL + Symphonia), `reqwest` 0.13 with rustls, SQLite via `rusqlite`, platform keyring
+- **Desktop notifications:** `zbus` freedesktop notifications on Linux; `notify-rust` native notifications with image support on macOS and Windows
 - **Tests:** Vitest for the frontend; Rust's built-in test runner for the core
 
 ### Repository layout
@@ -247,6 +255,7 @@ src-tauri/src/               Rust core
   api.rs                     server auth, principal, gateway, TLS, device flow
   art.rs                     artwork/avatar pipeline and caching
   player.rs                  queue scheduler, audio worker, cache, reports
+  notifications.rs           track notifications, settings, artwork payloads and OS backends
   store.rs                   SQLite settings, queue, outbox
   models.rs                  shared wire types
 contracts/                   pinned OpenAPI 1.17.0 artifact
@@ -297,7 +306,7 @@ The gates run whitespace and repository hygiene checks, then the same frontend t
 
 The [CI workflow](.github/workflows/ci.yml) runs type-checking, frontend tests, the web build, Rust formatting, clippy and Rust tests on Ubuntu, Windows and macOS. It does not build packaged installers or sign artifacts.
 
-Rust tests cover server-origin/TLS and API-path validation, API version gates, capability-driven avatar limits and avatar upload validation, queue scheduling, repeat/shuffle rules, shuffled starts, the history cap, account-scoped SQLite queues, outbox retry limits, aspect-ratio-preserving artwork resizing and the embedded tray icon asset. Frontend Vitest tests cover formatting, the media cache, theme parsing, API helpers, profile update validation and PATCH payloads, server-advertised avatar limits, avatar API commands, the profile editor form and device-credential refusal state, dynamic count formatting, MQL diagnostics, evaluation snapshot enrichment and legacy evaluation fallback. The live WebDriver checks and measured 500-track results are in [docs/VALIDATION.md](docs/VALIDATION.md).
+Rust tests cover server-origin/TLS and API-path validation, API version gates, capability-driven avatar limits and avatar upload validation, notification policy/payload/settings/occurrence deduplication and Linux artwork hints, queue scheduling, repeat/shuffle rules, shuffled starts, the history cap, account-scoped SQLite queues, outbox retry limits, aspect-ratio-preserving artwork resizing and the embedded tray icon asset. Frontend Vitest tests cover formatting, the media cache, theme parsing, API helpers, profile update validation and PATCH payloads, server-advertised avatar limits, avatar API commands, notification settings/API wiring and the notification settings UI, the profile editor form and device-credential refusal state, dynamic count formatting, MQL diagnostics, evaluation snapshot enrichment and legacy evaluation fallback. The live WebDriver checks and measured 500-track results are in [docs/VALIDATION.md](docs/VALIDATION.md).
 
 ## Documentation
 

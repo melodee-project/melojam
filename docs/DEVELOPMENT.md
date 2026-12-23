@@ -128,6 +128,15 @@ formatting and whitespace are checked, not fixed.
 - Device credentials are valid for 30 days and are not refreshable. The app does not call `/auth/refresh`.
 - Streaming a track updates Melodee's now-playing presence. Prefetching the next track can therefore make it appear ahead of time on server-side presence surfaces; the player uses its own queue state as the source of truth.
 
+## Desktop notifications
+
+- **Settings and commands.** `notifications.settings` in the SQLite settings table stores `{ enabled, mode }` (defaults: disabled, `backgroundOnly`). Tauri commands are `notification_settings_get`, `notification_settings_set` and `notification_send_test` (accepts the current `QueueTrack` so the test notification includes its cached artwork).
+- **Playback trigger.** `AudioWorker` emits `AudioEvent::Started { generation }` only after a new track is accepted and playing; `PlayerService` forwards it to `NotificationService::notify_track_started`. Pause/resume/seek do not emit `Started`; prefetch does not play; session restore does not start playback; repeat-one replays the same occurrence and is deduplicated by occurrence id.
+- **Artwork.** `ArtService::notification_artwork_path` resolves the release cover first, then track artwork, caching a 512 px JPEG in the account artwork cache. The notification service waits up to 1.5 s for artwork, falling back to the app icon so playback and notifications are never blocked. Next-track prefetch warms the artwork cache.
+- **Linux.** `notifications.rs` uses a persistent `zbus` blocking session connection and calls freedesktop `org.freedesktop.Notifications.Notify` directly. The body carries the staged `notifications/melojam-notification.png` app icon (a `file://` URI) plus a distinct `image-path` hint pointing at the cached cover file URI when artwork exists. Cinnamon 6.8.7 on Fedora 45 supports `image-path`/`image-data` and displays the large image alongside the app icon even though its `GetCapabilities()` response omits `body-images`; do not gate artwork on capabilities. If a daemon rejects the image hint the sender retries without it; connection loss reconnects once.
+- **macOS and Windows.** The non-Linux backend uses `notify-rust` directly with `image_path` for artwork. macOS sets the application identifier (or Terminal in development); Windows sets the app id only for installed builds because development builds display a development identity. Both platforms rely on OS notification permission/Do Not Disturb settings. These paths are compile-checked on this host (Windows cross-check passes) but live delivery/artwork still needs validation on macOS and Windows.
+- **Sandboxed Linux.** AppImage uses the session notification service directly. Future Flatpak/Snap packaging may hide host artwork paths and will need an `image-data` or portal fallback.
+
 ## Where local state lives
 
 The Tauri app stores state under the platform application data directory (on Linux normally below `~/.local/share/dev.melojam.player/`):
@@ -135,5 +144,6 @@ The Tauri app stores state under the platform application data directory (on Lin
 - `melojam.sqlite3` – server profile reference, queue snapshot, per-account play outbox, scoped cache/account identifiers.
 - `playback-cache/audio/` – downloaded tracks, pruned to 2 GiB.
 - `artwork-cache/<account-hash>/` – resized artwork and avatars, also clearable from Settings.
+- `notifications/melojam-notification.png` – local app mark passed to freedesktop notifications as `app_icon`.
 
 Credentials are not in these files. The bearer token is in the OS credential store under service `dev.melojam.player`.
