@@ -124,7 +124,7 @@ The current package version is **2026.12.2**; changes are recorded in [CHANGELOG
 | macOS | Tauri target and CI checks configured; runtime not live-validated |
 | Windows | Tauri target and CI checks configured; runtime not live-validated |
 
-The [CI workflow](.github/workflows/ci.yml) runs type-checking, frontend tests, the web build, Rust formatting, clippy and Rust tests on Ubuntu, Windows and macOS. Pushing a `v*` tag runs [the release workflow](.github/workflows/release.yml), which builds Linux (deb/rpm/AppImage), Windows (MSI/NSIS) and universal macOS (DMG) bundles and attaches them with `SHA256SUMS.txt` to the GitHub release created from that tag.
+The [CI workflow](.github/workflows/ci.yml) runs type-checking, frontend tests, the web build, Rust formatting, clippy and Rust tests on Ubuntu, Windows and macOS. Pushing a `v*` tag runs [the release workflow](.github/workflows/release.yml), which builds Linux (deb/rpm/AppImage), Windows (NSIS installer) and universal macOS (DMG) bundles and attaches them with `SHA256SUMS.txt` to the GitHub release created from that tag.
 
 **Not yet implemented or not yet qualified**
 
