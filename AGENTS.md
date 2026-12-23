@@ -20,8 +20,9 @@ mismatch or a non-CalVer value, and checks that `CHANGELOG.md` keeps an
 `[Unreleased]` section plus a section for the current version.
 
 Version bumps and changelog section dating are release-process work. Do not tag
-or publish a release without the owner's approval; this repository does not
-currently publish packaged installers.
+or publish a release without the owner's approval; release tags run
+`.github/workflows/release.yml` to build and attach Linux, Windows and macOS
+bundles to a GitHub release.
 
 ## Changelogs
 
