@@ -137,6 +137,15 @@ formatting and whitespace are checked, not fixed.
 - **macOS and Windows.** The non-Linux backend uses `notify-rust` directly with `image_path` for artwork. macOS sets the application identifier (or Terminal in development); Windows sets the app id only for installed builds because development builds display a development identity. Both platforms rely on OS notification permission/Do Not Disturb settings. These paths are compile-checked on this host (Windows cross-check passes) but live delivery/artwork still needs validation on macOS and Windows.
 - **Sandboxed Linux.** AppImage uses the session notification service directly. Future Flatpak/Snap packaging may hide host artwork paths and will need an `image-data` or portal fallback.
 
+## Media controls and media keys
+
+- **Integration.** `media_session.rs` wraps `souvlaki` 0.9 on a dedicated thread. Linux uses MPRIS over D-Bus (`use_zbus`); macOS uses MediaPlayer/Now Playing; Windows uses System Media Transport Controls and needs the main window `HWND` (obtained through `raw-window-handle` during setup).
+- **State flow.** `PlayerInner::emit` publishes every `PlayerSnapshot` through a `tokio::sync::watch` channel. A single async task maps the latest snapshot into metadata, playback status and position (quantized to seconds), volume and shuffle, resolving the cached 512 px artwork asynchronously with a 1.5 s timeout. A dedicated thread compares updates and calls the `souvlaki` controls only when something changed.
+- **Command flow.** OS events (`Play`, `Pause`, `Toggle`, `Next`, `Previous`, `Stop`, `SeekBy`, `SetPosition`, `SetVolume`, `SetShuffle`, `Raise`) are translated into `MediaCommand` values and dispatched asynchronously onto `PlayerService`; errors are logged and never crash playback. `Raise` shows/focuses the main window.
+- **Linux verification.** The MPRIS service is `org.mpris.MediaPlayer2.melojam` at `/org/mpris/MediaPlayer2`. Cinnamon 6.8.7's MPRIS player manager and media-keys daemon route the hardware keys to it. The ignored integration test `media_session::tests::exposes_mpris_service_and_receives_media_commands` starts the service on the live session bus, invokes `PlayPause` and `Next` over D-Bus and checks the translated commands.
+- **Caveats.** Souvlaki's Linux MPRIS implementation advertises `CanGoNext`/`CanGoPrevious` as true and does not expose `LoopStatus`; dynamic enablement and repeat-mode reporting would require a direct zbus MPRIS interface if needed later. macOS requires verifying `souvlaki`'s MediaPlayer handlers against Tauri's application delegate/event loop on a real Mac, and Windows media keys/overlay need validation with an installed build. Media-session startup failure is logged and non-fatal.
+- **Keyboard fallback.** `src/lib/mediaKeys.ts` maps `MediaPlayPause`, `MediaTrackNext`, `MediaTrackPrevious`/`MediaPreviousTrack` and `MediaStop` for focused-window keyboard events in `PlayerBar.tsx`.
+
 ## Where local state lives
 
 The Tauri app stores state under the platform application data directory (on Linux normally below `~/.local/share/dev.melojam.player/`):

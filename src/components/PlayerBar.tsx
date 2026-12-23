@@ -14,6 +14,7 @@ import {
   VolumeX,
 } from "lucide-react";
 import { formatDuration } from "../lib/format";
+import { mediaKeyAction } from "../lib/mediaKeys";
 import { usePlayerStore } from "../lib/playerStore";
 import { trackArtist, trackArtwork } from "../lib/trackDisplay";
 import type { RepeatMode } from "../lib/types";
@@ -66,14 +67,25 @@ export function PlayerBar() {
         event.preventDefault();
         if (usePlayerStore.getState().snapshot?.currentTrack) void toggle();
       }
-      if (event.key === "MediaPlayPause" && !interactive) {
-        event.preventDefault();
-        void toggle();
+      if (!interactive) {
+        const action = mediaKeyAction(event.key);
+        if (action) {
+          event.preventDefault();
+          if (action === "toggle") void toggle();
+          else if (action === "next") void next();
+          else if (action === "previous") void previous();
+          else if (
+            action === "stop" &&
+            usePlayerStore.getState().snapshot?.isPlaying
+          ) {
+            void toggle();
+          }
+        }
       }
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [toggle]);
+  }, [next, previous, toggle]);
 
   const repeatMode = snapshot?.repeatMode ?? "off";
   const cycleRepeat = () => {

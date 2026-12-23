@@ -18,6 +18,7 @@ use tokio::sync::{mpsc, Mutex};
 use uuid::Uuid;
 
 use crate::api::{resolve_media_url, ActiveSession, SessionStore};
+use crate::media_session::MediaSession;
 use crate::models::{
     EnqueueRequest, PlayTracksRequest, PlayerQueue, PlayerSnapshot, QueueEntry, QueuePersisted,
     RepeatMode,
@@ -289,12 +290,21 @@ struct PlayerInner {
     download_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     app: Option<AppHandle>,
     notifications: Option<Arc<NotificationService>>,
+    media_session: std::sync::Mutex<Option<Arc<MediaSession>>>,
 }
 
 impl PlayerInner {
     fn emit(&self, snapshot: &PlayerSnapshot) {
         if let Some(app) = &self.app {
             let _ = app.emit(PLAYER_STATE_EVENT, snapshot);
+        }
+        let media_session = self
+            .media_session
+            .lock()
+            .ok()
+            .and_then(|guard| guard.clone());
+        if let Some(media_session) = media_session {
+            media_session.publish_snapshot(snapshot);
         }
     }
 }
@@ -353,6 +363,7 @@ impl PlayerService {
             download_locks: Mutex::new(HashMap::new()),
             app,
             notifications,
+            media_session: std::sync::Mutex::new(None),
         });
 
         // Apply the restored volume before anything can enqueue Play. The audio
@@ -438,6 +449,12 @@ impl PlayerService {
         });
 
         Self { inner }
+    }
+
+    pub fn attach_media_session(&self, session: Arc<MediaSession>) {
+        if let Ok(mut guard) = self.inner.media_session.lock() {
+            *guard = Some(session);
+        }
     }
 
     pub async fn attach_account(&self, account_id: &str) {

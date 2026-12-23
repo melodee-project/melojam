@@ -70,6 +70,12 @@ The package version is **2026.12.1**. The current source tree also contains unre
 - Completed and skipped listening events go through a durable, account-scoped outbox to `POST /api/v1/plays`; Melodee's qualification policy decides what enters history.
 - Rate, like or dislike the current track from the expanded Now Playing view. Track rows expose the same controls in their actions menu, wherever the row appears.
 
+### Media keys and desktop controls
+
+- Native OS media-session integration exposes MeloJam to hardware Play/Pause, Next and Previous keys and desktop media controls: **MPRIS** on Linux (Cinnamon, GNOME, KDE, Xfce, MATE and other freedesktop desktops), **Now Playing** / Control Center on macOS, and **System Media Transport Controls** on Windows.
+- Publishes track title, artist, album, duration, playback state and position, plus volume/shuffle where the platform supports them and cached cover artwork. OS media commands drive the same queue and UI state as the in-app controls.
+- Keyboard events for `MediaPlayPause`, `MediaTrackNext`, `MediaTrackPrevious`/`MediaPreviousTrack` and `MediaStop` are also handled while the app is focused as a fallback.
+
 ### Playlists
 
 - Create, rename, describe and change the visibility of static playlists.
@@ -110,7 +116,7 @@ The package version is **2026.12.1**. The current source tree also contains unre
 
 ## Status and limitations
 
-**Validated on Linux** against a local Melodee stack, using a dedicated non-admin `Player Test` account and a 500-entry playlist built from 500 unique catalog tracks. The original end-to-end run was captured against Native API 1.13.0 during the 0.2.0 development pass. The current source tree pins and requires the **1.17.0** contract; later changes, including API 1.17 capabilities, the profile/avatar editor, desktop notifications and the dependency refresh, are covered by automated checks, while later live UI paths were not re-run end-to-end. Native track notifications have a Linux freedesktop backend with cover-art hints verified against the Fedora 45 Cinnamon notification service; macOS and Windows backends are compile-checked but not live-validated on this host. See [docs/VALIDATION.md](docs/VALIDATION.md) for the verification record.
+**Validated on Linux** against a local Melodee stack, using a dedicated non-admin `Player Test` account and a 500-entry playlist built from 500 unique catalog tracks. The original end-to-end run was captured against Native API 1.13.0 during the 0.2.0 development pass. The current source tree pins and requires the **1.17.0** contract; later changes, including API 1.17 capabilities, the profile/avatar editor, desktop notifications, media-key controls and the dependency refresh, are covered by automated checks, while later live UI paths were not re-run end-to-end. Native track notifications have a Linux freedesktop backend with cover-art hints verified against the Fedora 45 Cinnamon notification service, and the Linux MPRIS media-control service was verified against the live session bus; macOS and Windows backends are compile-checked but not live-validated on this host. See [docs/VALIDATION.md](docs/VALIDATION.md) for the verification record.
 
 | Platform | Status |
 | --- | --- |
@@ -127,8 +133,8 @@ The [CI workflow](.github/workflows/ci.yml) runs type-checking, frontend tests, 
 - Concert-specific metadata authoring; concert playlists with existing tracks are displayed and played read-only.
 - Live profile/avatar editing from the app against Melodee 1.17. The editor and API commands exist for the 1.15+ profile API, but Melodee 1.17 restricts `/profile/settings` to interactive browser sessions and requires recent interactive authentication for profile-settings and avatar mutations. A device-grant session shows a read-only notice and the "Manage account on Melodee" link until the server permits device credentials for those routes.
 - Offline downloads beyond the transparent playback cache.
-- OS-level media-session integration, playback controls in the tray and a mini-player window. The tray currently offers Show and Quit.
-- Native notification click/action handling and updating an already-shown notification when artwork arrives late; Linux sandboxed `image-data` fallback for future Flatpak/Snap builds; live macOS and Windows notification validation.
+- Playback controls in the tray and a mini-player window. The tray currently offers Show and Quit.
+- Native notification click/action handling and updating an already-shown notification when artwork arrives late; Linux sandboxed `image-data` fallback for future Flatpak/Snap builds; live macOS and Windows notification and media-control validation; dynamic MPRIS `CanGoNext`/`CanGoPrevious` and `LoopStatus` reporting (hardware keys and metadata are handled through `souvlaki`).
 - Signed installers, and packaged builds validated on Windows and macOS. The repository contains the target configuration and platform icons, but this release was only exercised on Linux. See the verification record for what was and was not exercised.
 
 ## Requirements
@@ -239,6 +245,7 @@ Tauri 2 Rust core
 - **Frontend:** React, TypeScript, Vite, TanStack Query, Zustand, React Router
 - **Audio and storage:** Rodio 0.23 (CPAL + Symphonia), `reqwest` 0.13 with rustls, SQLite via `rusqlite`, platform keyring
 - **Desktop notifications:** `zbus` freedesktop notifications on Linux; `notify-rust` native notifications with image support on macOS and Windows
+- **Media controls:** `souvlaki` 0.9 for MPRIS on Linux, Now Playing/MediaPlayer on macOS and SMTC on Windows
 - **Tests:** Vitest for the frontend; Rust's built-in test runner for the core
 
 ### Repository layout
@@ -256,6 +263,7 @@ src-tauri/src/               Rust core
   art.rs                     artwork/avatar pipeline and caching
   player.rs                  queue scheduler, audio worker, cache, reports
   notifications.rs           track notifications, settings, artwork payloads and OS backends
+  media_session.rs           MPRIS / macOS Now Playing / Windows SMTC bridge and artwork updates
   store.rs                   SQLite settings, queue, outbox
   models.rs                  shared wire types
 contracts/                   pinned OpenAPI 1.17.0 artifact
@@ -306,7 +314,7 @@ The gates run whitespace and repository hygiene checks, then the same frontend t
 
 The [CI workflow](.github/workflows/ci.yml) runs type-checking, frontend tests, the web build, Rust formatting, clippy and Rust tests on Ubuntu, Windows and macOS. It does not build packaged installers or sign artifacts.
 
-Rust tests cover server-origin/TLS and API-path validation, API version gates, capability-driven avatar limits and avatar upload validation, notification policy/payload/settings/occurrence deduplication and Linux artwork hints, queue scheduling, repeat/shuffle rules, shuffled starts, the history cap, account-scoped SQLite queues, outbox retry limits, aspect-ratio-preserving artwork resizing and the embedded tray icon asset. Frontend Vitest tests cover formatting, the media cache, theme parsing, API helpers, profile update validation and PATCH payloads, server-advertised avatar limits, avatar API commands, notification settings/API wiring and the notification settings UI, the profile editor form and device-credential refusal state, dynamic count formatting, MQL diagnostics, evaluation snapshot enrichment and legacy evaluation fallback. The live WebDriver checks and measured 500-track results are in [docs/VALIDATION.md](docs/VALIDATION.md).
+Rust tests cover server-origin/TLS and API-path validation, API version gates, capability-driven avatar limits and avatar upload validation, notification policy/payload/settings/occurrence deduplication and Linux artwork hints, media-session snapshot/command mapping, queue scheduling, repeat/shuffle rules, shuffled starts, the history cap, account-scoped SQLite queues, outbox retry limits, aspect-ratio-preserving artwork resizing and the embedded tray icon asset. Frontend Vitest tests cover formatting, the media cache, theme parsing, API helpers, media-key mapping, profile update validation and PATCH payloads, server-advertised avatar limits, avatar API commands, notification settings/API wiring and the notification settings UI, the profile editor form and device-credential refusal state, dynamic count formatting, MQL diagnostics, evaluation snapshot enrichment and legacy evaluation fallback. The live WebDriver checks and measured 500-track results are in [docs/VALIDATION.md](docs/VALIDATION.md).
 
 ## Documentation
 

@@ -1,5 +1,6 @@
 mod api;
 mod art;
+mod media_session;
 mod models;
 mod notifications;
 mod player;
@@ -13,6 +14,7 @@ use tauri::{AppHandle, Manager, State};
 
 use crate::api::{decode_avatar_upload, probe_server as probe_server_impl, SessionStore};
 use crate::art::ArtService;
+use crate::media_session::{MediaCommand, MediaSession};
 use crate::models::{
     ApiResponse, DevicePollResult, DevicePrompt, EnqueueRequest, PlayTracksRequest, PlayerQueue,
     PlayerSnapshot, QueueTrack, RepeatMode, ServerConfig, ServerProbe, SessionInfo,
@@ -391,6 +393,55 @@ pub fn run() {
                 Some(app.handle().clone()),
                 Some(notifications.clone()),
             );
+            let media_app = app.handle().clone();
+            let media_player = player.clone();
+            let media_command_handler = Arc::new(move |command: MediaCommand| {
+                let player = media_player.clone();
+                let app = media_app.clone();
+                tauri::async_runtime::spawn(async move {
+                    let result: Result<(), String> = match command {
+                        MediaCommand::Play => player.resume().await.map(|_| ()),
+                        MediaCommand::Pause => player.pause().await.map(|_| ()),
+                        MediaCommand::Toggle => player.toggle().await.map(|_| ()),
+                        MediaCommand::Next => player.next().await.map(|_| ()),
+                        MediaCommand::Previous => player.previous().await.map(|_| ()),
+                        MediaCommand::Stop => player.pause().await.map(|_| ()),
+                        MediaCommand::SeekByMs(delta) => {
+                            let snapshot = player.snapshot().await;
+                            player
+                                .seek(snapshot.position_ms.saturating_add(delta))
+                                .await
+                                .map(|_| ())
+                        }
+                        MediaCommand::SetPositionMs(position) => {
+                            player.seek(position).await.map(|_| ())
+                        }
+                        MediaCommand::SetVolume(volume) => {
+                            player.set_volume(volume).await.map(|_| ())
+                        }
+                        MediaCommand::SetShuffle(shuffle) => {
+                            player.set_shuffle(shuffle).await.map(|_| ())
+                        }
+                        MediaCommand::Raise => {
+                            show_main_window(&app);
+                            Ok(())
+                        }
+                    };
+                    if let Err(error) = result {
+                        eprintln!("warning: media control command failed: {error}");
+                    }
+                });
+            });
+            match MediaSession::start(
+                media_command_handler,
+                Some(app.handle().clone()),
+                Some(art.clone()),
+            ) {
+                Ok(media_session) => player.attach_media_session(media_session),
+                Err(error) => {
+                    eprintln!("warning: could not initialise OS media controls: {error}");
+                }
+            }
             app.manage(Arc::new(Runtime {
                 session,
                 art,
