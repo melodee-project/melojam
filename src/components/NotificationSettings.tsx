@@ -92,7 +92,7 @@ export function NotificationSettings() {
         <div className="setting-row">
           <div>
             <strong>New track notifications</strong>
-            <span>Show a native desktop notification when a new track starts playing.</span>
+            <span>Show a native desktop notification when a new track starts playing. Off until you enable it.</span>
           </div>
           <button
             type="button"
@@ -109,7 +109,7 @@ export function NotificationSettings() {
         <div className="setting-row">
           <div>
             <strong>When to notify</strong>
-            <span>Announce tracks in the background, or at all times.</span>
+            <span>Background only suppresses notifications while MeloJam is focused. Choose Always to see them while looking at MeloJam.</span>
           </div>
           <div className="segmented segmented--small" role="group" aria-label="Notification timing">
             <button
