@@ -5,7 +5,7 @@ The command gates mirror the build and test steps in
 ``.github/workflows/ci.yml``. Local whitespace and repository-hygiene checks run
 before them. Formatting is checked, never fixed.
 
-Requires Python 3.9+, Git, Node 24+, pnpm 12+, Cargo and Rust 1.88+. JavaScript
+Requires Python 3.9+, Git, Node 24+, pnpm 12+, Cargo and Rust 1.92+. JavaScript
 dependencies must already be installed with ``pnpm install``; the script disables
 pnpm's automatic pre-run install so checks stay read-only.
 
@@ -38,7 +38,7 @@ ROOT = Path(__file__).resolve().parents[1]
 REQUIRED_TOOLS = ("git", "node", "pnpm", "cargo", "rustc")
 MIN_NODE = (24, 0)
 MIN_PNPM = (12, 0)
-MIN_RUST = (1, 88)
+MIN_RUST = (1, 92)
 MIN_PYTHON = (3, 9)
 
 REQUIRED_IGNORE_PATTERNS = (
@@ -171,7 +171,7 @@ def validate_environment() -> None:
     if missing:
         raise RuntimeError(
             "Required tools missing from PATH: " + ", ".join(missing)
-            + ". Install Git, Node 24+, pnpm 12+ and Rust 1.88+ and retry."
+            + ". Install Git, Node 24+, pnpm 12+ and Rust 1.92+ and retry."
         )
 
     node = capture_command(("node", "-p", "process.versions.node")).stdout.strip()

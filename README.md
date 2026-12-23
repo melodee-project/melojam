@@ -9,12 +9,13 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/melodee-project/melojam/actions/workflows/ci.yml"><img src="https://github.com/melodee-project/melojam/actions/workflows/ci.yml/badge.svg?branch=main" alt="Desktop checks CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square" alt="MIT license"></a>
   <a href="https://tauri.app/"><img src="https://img.shields.io/badge/Tauri-2-24C8DB.svg?style=flat-square" alt="Tauri 2"></a>
   <a href="https://react.dev/"><img src="https://img.shields.io/badge/React-19-61DAFB.svg?style=flat-square" alt="React"></a>
-  <a href="https://www.rust-lang.org/"><img src="https://img.shields.io/badge/Rust-1.88%2B-DEA584.svg?style=flat-square" alt="Rust 1.88+"></a>
+  <a href="https://www.rust-lang.org/"><img src="https://img.shields.io/badge/Rust-1.92%2B-DEA584.svg?style=flat-square" alt="Rust 1.92+"></a>
   <a href="https://www.typescriptlang.org/"><img src="https://img.shields.io/badge/TypeScript-7-3178C6.svg?style=flat-square" alt="TypeScript"></a>
-  <a href="contracts/melodee-openapi-1.16.0.json"><img src="https://img.shields.io/badge/Melodee_API-1.16%2B-6B4FBB.svg?style=flat-square" alt="Melodee Native API 1.16+"></a>
+  <a href="contracts/melodee-openapi-1.17.0.json"><img src="https://img.shields.io/badge/Melodee_API-1.17%2B-6B4FBB.svg?style=flat-square" alt="Melodee Native API 1.17+"></a>
 </p>
 
 <p align="center">
@@ -27,18 +28,18 @@
 </p>
 
 <p align="center">
-  <img src="docs/assets/readme/home.webp" alt="MeloJam home screen showing the library hero, recently played row, playlists and the persistent player bar" width="1000">
+  <img src="docs/assets/readme/home.webp" alt="MeloJam home screen showing the library hero, recently played row, sidebar playlists and the persistent player bar" width="1000">
 </p>
 
-MeloJam is a from-scratch Tauri 2 client for the Melodee Native API. It brings the catalog, artwork, playlists, favorites and listening history into a focused desktop app with native playback, a persistent queue, six theme families in light and dark, and the listener's own editable profile and avatar.
+MeloJam is a from-scratch Tauri 2 client for the Melodee Native API. It brings the catalog, artwork, playlists, favorites and listening history into a focused desktop app with native playback, a persistent queue, six theme families in light and dark, and a listener profile and avatar editor (subject to Melodee's interactive-session restriction).
 
-This is version **2026.12.1**. It is a working, Linux-tested implementation of the player, not a finished clone of every music-player feature. The [Status and limitations](#status-and-limitations) section spells out what is in place and what is not.
+The package version is **2026.12.1**. The current source tree also contains unreleased changes recorded in [CHANGELOG.md](CHANGELOG.md), including Melodee API **1.17** alignment, session capability discovery and the profile/avatar editor; these are verified by automated checks, with live verification status tracked in [docs/VALIDATION.md](docs/VALIDATION.md). It is a working, Linux-tested implementation of the player, not a finished clone of every music-player feature. The [Status and limitations](#status-and-limitations) section spells out what is in place and what is not.
 
 ## Features
 
 ### Your server, without the browser
 
-- Connect to any Melodee **1.16+** server in the 1.x line.
+- Connect to any Melodee **1.17+** server in the 1.x line, and read its advertised `/api/v1/capabilities` (including the effective artwork/avatar size limit).
 - Sign in with Melodee's browser-approved device authorization flow. The app opens the server's Auth UI, you approve a short code, and the player receives a scoped credential.
 - Request only the listener scopes it needs: `catalog.read`, `catalog.favorite.write`, `playback.report`, `listener.read`, `listener.write`.
 - Store the session credential in the OS credential store. It never enters the webview, a URL or a log.
@@ -90,7 +91,7 @@ This is version **2026.12.1**. It is a working, Linux-tested implementation of t
 - Six authored themes: **Graphite, Tide, Ember, Iris, Moss, Paper**, each with a light and a dark palette. Mode selection supports System, Light and Dark.
 - Comfortable or compact density, an optional ambient artwork wash in Now Playing and page heroes, and a dedicated theme preview grid in Settings.
 - The current user's custom avatar appears in the sidebar account card, on Home as a greeting portrait, on the expanded Now Playing view, in Settings, and on action-feedback toasts such as "Added to favorites". Avatar state refreshes from `/api/v1/auth/principal`, and the avatar cache is keyed by revision.
-- Edit your listener profile from Settings: display name, public-profile visibility, tagline, verified email display, website URL display, public profile link copy/open, and custom avatar upload or removal. The editor reads and updates the Melodee profile settings endpoints and validates fields and avatar size/type before sending.
+- Edit your listener profile from Settings when the server permits device-credential profile writes: display name, public-profile visibility, tagline, verified email display, website URL display, public profile link copy/open, and custom avatar upload or removal. The editor reads and updates the Melodee profile settings endpoints, validates fields and avatar type, and follows the server-advertised `maxArtworkBytes` limit (50 MiB by default) before sending.
 - The MeloJam play-wave badge is the tray icon and the in-app brand mark. The tray menu offers Show and Quit. The vector source is at [assets/logo/melojam-logo.svg](assets/logo/melojam-logo.svg).
 
 ### Built to stay responsive
@@ -103,13 +104,13 @@ This is version **2026.12.1**. It is a working, Linux-tested implementation of t
 
 ## Status and limitations
 
-**Validated on Linux** against a local Melodee stack, using a dedicated non-admin `Player Test` account and a 500-entry playlist built from 500 unique catalog tracks. The original end-to-end run was captured against Native API 1.13.0; the repository now pins and requires the **1.16.0** contract, with the update and its verification status recorded in [docs/VALIDATION.md](docs/VALIDATION.md).
+**Validated on Linux** against a local Melodee stack, using a dedicated non-admin `Player Test` account and a 500-entry playlist built from 500 unique catalog tracks. The original end-to-end run was captured against Native API 1.13.0 during the 0.2.0 development pass. The current source tree pins and requires the **1.17.0** contract; later changes, including API 1.17 capabilities, the profile/avatar editor and the dependency refresh, are covered by automated checks but their live UI paths were not re-run end-to-end. See [docs/VALIDATION.md](docs/VALIDATION.md) for the verification record.
 
 | Platform | Status |
 | --- | --- |
-| Linux | Validated in the 0.2.0 development pass |
-| macOS | Tauri target and CI checks configured; runtime not validated in this record |
-| Windows | Tauri target and CI checks configured; runtime not validated in this record |
+| Linux | Live-validated in the 0.2.0 development pass; later source changes automated-checked only |
+| macOS | Tauri target and CI checks configured; runtime not live-validated |
+| Windows | Tauri target and CI checks configured; runtime not live-validated |
 
 The [CI workflow](.github/workflows/ci.yml) runs type-checking, frontend tests, the web build, Rust formatting, clippy and Rust tests on Ubuntu, Windows and macOS. It does not build packaged installers or sign artifacts.
 
@@ -118,7 +119,7 @@ The [CI workflow](.github/workflows/ci.yml) runs type-checking, frontend tests, 
 - Equalizer, crossfade, sample-accurate gapless playback and a real audio visualizer. Track transitions are prefetched and automatic, but are not claimed as bit-accurate gapless.
 - Pin controls and artist star ratings. The API supports both; the UI exposes no pin controls and deliberately omits artist ratings.
 - Concert-specific metadata authoring; concert playlists with existing tracks are displayed and played read-only.
-- Live in-app profile editing against Melodee 1.16. The editor and avatar commands are implemented for the 1.15+ profile API, but Melodee 1.16 permits only interactive browser sessions on `/profile/settings` and `/profile/avatar` mutations. A device-grant session shows a read-only notice and the "Manage account on Melodee" link until the server allows device credentials for those routes.
+- Live profile/avatar editing from the app against Melodee 1.17. The editor and API commands exist for the 1.15+ profile API, but Melodee 1.17 restricts `/profile/settings` to interactive browser sessions and requires recent interactive authentication for profile-settings and avatar mutations. A device-grant session shows a read-only notice and the "Manage account on Melodee" link until the server permits device credentials for those routes.
 - Offline downloads beyond the transparent playback cache.
 - OS-level media-session integration, playback controls in the tray and a mini-player window. The tray currently offers Show and Quit.
 - Signed installers, and packaged builds validated on Windows and macOS. The repository contains the target configuration and platform icons, but this release was only exercised on Linux. See the verification record for what was and was not exercised.
@@ -127,7 +128,7 @@ The [CI workflow](.github/workflows/ci.yml) runs type-checking, frontend tests, 
 
 ### Melodee server
 
-- Melodee API **1.16 or newer in the 1.x line**.
+- Melodee API **1.17 or newer in the 1.x line**.
 - The browser Auth UI with the device approval page (`/auth/device`).
 - MeloJam's default device client ID, `melojam`, must be allowed by the server's device authorization configuration. This is an operator setting, not a server code change. For example, set:
 
@@ -142,7 +143,7 @@ The [CI workflow](.github/workflows/ci.yml) runs type-checking, frontend tests, 
 ### Build host
 
 - Node.js 24+ and pnpm 12+.
-- Rust 1.88+ with Cargo.
+- Rust 1.92+ with Cargo.
 - Tauri 2 prerequisites for your platform:
 
   | Platform | Prerequisites |
@@ -175,15 +176,18 @@ On first launch:
 ### Production build
 
 ```sh
-pnpm build
 pnpm tauri build
 ```
 
-This produces the platform bundles under `src-tauri/target/release/bundle/`. Building installers requires the normal platform toolchains. Code signing and notarization are not configured in this repository; signed distribution requires your own certificates.
+Tauri runs `pnpm build` before bundling; run `pnpm build` alone when you only want to check or produce the web bundle. The desktop build produces platform bundles under `src-tauri/target/release/bundle/`. Building installers requires the normal platform toolchains. Code signing and notarization are not configured in this repository; signed distribution requires your own certificates.
+
+### Local data and caches
+
+MeloJam stores state under the Tauri application-data directory (on Linux normally `~/.local/share/dev.melojam.player/`): `melojam.sqlite3` for the server profile, queue snapshot and retryable play outbox; `playback-cache/audio/` for the 2 GiB audio cache; and `artwork-cache/<account-hash>/` for the 256 MiB artwork and avatar cache. The bearer token stays in the OS credential store under service `dev.melojam.player` rather than in these files. See [Development notes](docs/DEVELOPMENT.md#where-local-state-lives).
 
 ## Screenshots
 
-These images were captured from the running 0.2.0 Tauri window on Linux, connected to the local Melodee development stack with a disposable test account.
+These images were captured from a running MeloJam Tauri window on Linux during the 0.2.0 development pass, connected to the local Melodee development stack with a disposable test account. Later unreleased Settings and profile-editor changes are not shown.
 
 <p align="center">
   <img src="docs/assets/readme/tour.gif" alt="Animated tour of MeloJam: Home, Now Playing, a 500-song playlist and a smart playlist" width="1000">
@@ -211,7 +215,7 @@ Tauri 2 Rust core
   ├─ API gateway   the only path from the webview to Melodee
   ├─ ArtService    authenticated fetch, resize, disk/memory cache
   ├─ PlayerService occurrence queue, scheduler, reports, persistence
-  │    └─ audio thread (Rodio + CPAL): decoder, sink, seek, volume
+  │    └─ audio thread (Rodio + CPAL): decoder, output player, seek, volume
   └─ SQLite        settings, queue snapshot, per-account play outbox
         │
         └──────────── HTTPS + bearer token ───────────► Melodee Native API
@@ -224,9 +228,9 @@ Tauri 2 Rust core
 
 ### Technology stack
 
-- **Desktop shell:** Tauri 2, Rust 1.88+, WebKit/WebView2
+- **Desktop shell:** Tauri 2, Rust 1.92+, WebKit/WebView2
 - **Frontend:** React, TypeScript, Vite, TanStack Query, Zustand, React Router
-- **Audio and storage:** Rodio (CPAL + Symphonia), `reqwest` with rustls, SQLite via `rusqlite`, platform keyring
+- **Audio and storage:** Rodio 0.23 (CPAL + Symphonia), `reqwest` 0.13 with rustls, SQLite via `rusqlite`, platform keyring
 - **Tests:** Vitest for the frontend; Rust's built-in test runner for the core
 
 ### Repository layout
@@ -245,7 +249,7 @@ src-tauri/src/               Rust core
   player.rs                  queue scheduler, audio worker, cache, reports
   store.rs                   SQLite settings, queue, outbox
   models.rs                  shared wire types
-contracts/                   pinned OpenAPI 1.16.0 artifact
+contracts/                   pinned OpenAPI 1.17.0 artifact
 docs/
   DEVELOPMENT.md             local stack, test account, build environment, WebDriver loop, API notes
   VALIDATION.md              verification record and unverified areas
@@ -293,7 +297,7 @@ The gates run whitespace and repository hygiene checks, then the same frontend t
 
 The [CI workflow](.github/workflows/ci.yml) runs type-checking, frontend tests, the web build, Rust formatting, clippy and Rust tests on Ubuntu, Windows and macOS. It does not build packaged installers or sign artifacts.
 
-Rust tests cover server-origin/TLS and API-path validation, API version gates, avatar upload validation, queue scheduling, repeat/shuffle rules, shuffled starts, the history cap, account-scoped SQLite queues, outbox retry limits, aspect-ratio-preserving artwork resizing and the embedded tray icon asset. Frontend Vitest tests cover formatting, the media cache, theme parsing, API helpers, profile update validation and PATCH payloads, avatar API commands, the profile editor form and device-credential refusal state, dynamic count formatting, MQL diagnostics, evaluation snapshot enrichment and legacy evaluation fallback. The live WebDriver checks and measured 500-track results are in [docs/VALIDATION.md](docs/VALIDATION.md).
+Rust tests cover server-origin/TLS and API-path validation, API version gates, capability-driven avatar limits and avatar upload validation, queue scheduling, repeat/shuffle rules, shuffled starts, the history cap, account-scoped SQLite queues, outbox retry limits, aspect-ratio-preserving artwork resizing and the embedded tray icon asset. Frontend Vitest tests cover formatting, the media cache, theme parsing, API helpers, profile update validation and PATCH payloads, server-advertised avatar limits, avatar API commands, the profile editor form and device-credential refusal state, dynamic count formatting, MQL diagnostics, evaluation snapshot enrichment and legacy evaluation fallback. The live WebDriver checks and measured 500-track results are in [docs/VALIDATION.md](docs/VALIDATION.md).
 
 ## Documentation
 
@@ -301,7 +305,7 @@ Rust tests cover server-origin/TLS and API-path validation, API version gates, a
 - [Verification record](docs/VALIDATION.md): automated checks, end-to-end checks, production smoke and unverified areas.
 - [Changelog](CHANGELOG.md): release history in Keep a Changelog format with Calendar Versioning (`YYYY.MM.MICRO`).
 - [Agent instructions](AGENTS.md): release versioning and changelog conventions.
-- [Pinned Melodee OpenAPI contract](contracts/melodee-openapi-1.16.0.json): the API shape MeloJam targets.
+- [Pinned Melodee OpenAPI contract](contracts/melodee-openapi-1.17.0.json): the API shape MeloJam targets.
 - [Brand vector](assets/logo/melojam-logo.svg): the play-wave mark used by the app and tray icon.
 
 ## Contributing and support

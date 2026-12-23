@@ -170,7 +170,8 @@ async fn profile_upload_avatar(
     bytes_base64: String,
     media_type: String,
 ) -> Result<ApiResponse, String> {
-    let (bytes, media_type) = decode_avatar_upload(&bytes_base64, &media_type)?;
+    let max_bytes = state.session.avatar_max_bytes();
+    let (bytes, media_type) = decode_avatar_upload(&bytes_base64, &media_type, max_bytes)?;
     let response = state.session.upload_avatar(bytes, &media_type).await?;
     if response.status < 400 {
         state.art.clear_avatar_cache().await?;

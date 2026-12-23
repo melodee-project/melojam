@@ -16,15 +16,23 @@ import { copyText } from "../lib/clipboard";
 import { clearAvatarMemoryCache } from "../lib/mediaCache";
 import {
   buildProfileUpdate,
-  PROFILE_LIMITS,
+  formatByteLimit,
   profileDraft,
+  PROFILE_LIMITS,
+  resolveAvatarMaxBytes,
+  validateAvatarSize,
   validateProfileDraft,
   type ProfileDraft,
 } from "../lib/profile";
 import { notify } from "../lib/toast";
 import type { ProfileSettings, SessionInfo } from "../lib/types";
 
-const MAX_AVATAR_BYTES = 10 * 1024 * 1024;
+function profileErrorMessage(error: unknown): string {
+  if (error instanceof ApiError && error.code === "reauthentication_required") {
+    return "Melodee requires a recent interactive browser sign-in to change profile settings. Sign in again in Melodee, then retry.";
+  }
+  return errorMessage(error);
+}
 
 type Props = {
   session: SessionInfo;
@@ -126,8 +134,9 @@ export function ProfileEditor({ session }: Props) {
         "success",
       );
     } catch (error) {
-      setFormError(errorMessage(error));
-      notify("Could not save your profile", errorMessage(error), "error");
+      const message = profileErrorMessage(error);
+      setFormError(message);
+      notify("Could not save your profile", message, "error");
     } finally {
       setSaving(false);
     }
@@ -143,10 +152,10 @@ export function ProfileEditor({ session }: Props) {
       notify("Could not upload avatar", message, "error");
       return;
     }
-    if (file.size === 0 || file.size > MAX_AVATAR_BYTES) {
-      const message = "Avatars must be between 1 byte and 10 MiB.";
-      setFormError(message);
-      notify("Could not upload avatar", message, "error");
+    const sizeError = validateAvatarSize(file.size, session.capabilities?.maxArtworkBytes);
+    if (sizeError) {
+      setFormError(sizeError);
+      notify("Could not upload avatar", sizeError, "error");
       return;
     }
     setAvatarBusy(true);
@@ -165,7 +174,7 @@ export function ProfileEditor({ session }: Props) {
       await queryClient.invalidateQueries({ queryKey: ["principal"] });
       notify("Avatar updated", "Your new picture will appear across MeloJam.", "success");
     } catch (error) {
-      const message = errorMessage(error);
+      const message = profileErrorMessage(error);
       setFormError(message);
       notify("Could not upload avatar", message, "error");
     } finally {
@@ -195,7 +204,7 @@ export function ProfileEditor({ session }: Props) {
         notify("Avatar removed", "This account has no custom avatar.", "success");
         return;
       }
-      const message = errorMessage(error);
+      const message = profileErrorMessage(error);
       setFormError(message);
       notify("Could not remove avatar", message, "error");
     } finally {
@@ -255,6 +264,7 @@ export function ProfileEditor({ session }: Props) {
 
   const publicUrl = serverProfileUrl(session.serverUrl, settings.profilePath);
   const avatarRevision = settings.avatarRevision;
+  const avatarLimit = formatByteLimit(resolveAvatarMaxBytes(session.capabilities?.maxArtworkBytes));
 
   return (
     <div className="profile-editor">
@@ -418,8 +428,8 @@ export function ProfileEditor({ session }: Props) {
             <strong>Profile picture</strong>
             <span>
               {avatarRevision
-                ? "JPEG or PNG, up to 10 MiB. Replacing it refreshes your avatar everywhere."
-                : "Add a JPEG or PNG up to 10 MiB. Without one, your initials are shown."}
+                ? `JPEG or PNG, up to ${avatarLimit}. Replacing it refreshes your avatar everywhere.`
+                : `Add a JPEG or PNG up to ${avatarLimit}. Without one, your initials are shown.`}
             </span>
           </div>
           <div className="profile-avatar-actions">

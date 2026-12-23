@@ -7,6 +7,32 @@ export const PROFILE_LIMITS = {
   websiteUrl: 500,
 } as const;
 
+/** Matches Melodee 1.17's default artwork source limit when capabilities are absent. */
+export const DEFAULT_MAX_AVATAR_BYTES = 50 * 1024 * 1024;
+
+export function formatByteLimit(bytes: number): string {
+  const mib = 1024 * 1024;
+  if (bytes >= mib && bytes % mib === 0) return `${bytes / mib} MiB`;
+  if (bytes >= mib) return `${(bytes / mib).toFixed(1)} MiB`;
+  if (bytes >= 1024 && bytes % 1024 === 0) return `${bytes / 1024} KiB`;
+  return `${bytes} bytes`;
+}
+
+export function resolveAvatarMaxBytes(maxBytes?: number | null): number {
+  return typeof maxBytes === "number" && Number.isFinite(maxBytes) && maxBytes > 0
+    ? maxBytes
+    : DEFAULT_MAX_AVATAR_BYTES;
+}
+
+export function validateAvatarSize(size: number, maxBytes?: number | null): string | null {
+  const limit = resolveAvatarMaxBytes(maxBytes);
+  if (size <= 0) return "Choose an avatar image to upload.";
+  if (size > limit) {
+    return `Avatars must be ${formatByteLimit(limit)} or smaller.`;
+  }
+  return null;
+}
+
 export type ProfileDraft = {
   displayName: string;
   tagline: string;

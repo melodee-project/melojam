@@ -34,11 +34,12 @@ vi.mock("../lib/clipboard", () => ({
 
 import { ProfileEditor } from "./ProfileEditor";
 import { ApiError } from "../lib/api";
+import type { SessionInfo } from "../lib/types";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
   true;
 
-const session = {
+const session: SessionInfo = {
   serverUrl: "https://melodee.test",
   clientId: "melojam",
   scopes: ["listener.read", "listener.write"],
@@ -91,11 +92,11 @@ describe("ProfileEditor", () => {
     container.remove();
   });
 
-  async function render() {
+  async function render(currentSession = session) {
     await act(async () => {
       root.render(
         <QueryClientProvider client={queryClient}>
-          <ProfileEditor session={session} />
+          <ProfileEditor session={currentSession} />
         </QueryClientProvider>,
       );
     });
@@ -119,6 +120,20 @@ describe("ProfileEditor", () => {
     expect(container.textContent).toContain(
       "https://melodee.test/user/0123456789abcdef0123456789abcdef",
     );
+  });
+
+  it("shows the avatar size limit advertised by the server", async () => {
+    settingsMock.mockResolvedValue(settings);
+    await render({
+      ...session,
+      capabilities: {
+        apiVersion: "1.17.0",
+        serverVersion: "1.17.0",
+        maxArtworkBytes: 2 * 1024 * 1024,
+      },
+    });
+
+    expect(container.textContent).toContain("up to 2 MiB");
   });
 
   it("explains the server restriction when device credentials are refused", async () => {

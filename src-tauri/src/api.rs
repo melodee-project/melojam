@@ -9,7 +9,7 @@ use url::Url;
 
 use crate::models::{
     AccountSummary, ApiResponse, DeviceCodeRequest, DeviceCodeResponse, DevicePollResult,
-    DevicePrompt, DeviceTokenResponse, ServerConfig, ServerProbe, SessionInfo,
+    DevicePrompt, DeviceTokenResponse, ServerCapabilities, ServerConfig, ServerProbe, SessionInfo,
 };
 use crate::store::{Store, OUTBOX_MAX_ATTEMPTS};
 
@@ -25,8 +25,19 @@ const KEYRING_SERVICE: &str = "dev.melojam.player";
 const CONFIG_KEY: &str = "server.config";
 const SCOPES_KEY: &str = "server.scopes";
 const USER_AGENT: &str = concat!("MeloJam/", env!("CARGO_PKG_VERSION"));
-const MAX_AVATAR_BYTES: usize = 10 * 1024 * 1024;
+/// Fallback when `/api/v1/capabilities` is unavailable. Melodee 1.17's
+/// default artwork source limit is 50 MiB; the server advertises its effective
+/// value in `maxArtworkBytes`.
+const DEFAULT_MAX_AVATAR_BYTES: usize = 50 * 1024 * 1024;
 const ALLOWED_AVATAR_MEDIA_TYPES: [&str; 2] = ["image/jpeg", "image/png"];
+
+fn max_avatar_bytes_for(capabilities: Option<&ServerCapabilities>) -> usize {
+    capabilities
+        .and_then(|capabilities| capabilities.max_artwork_bytes)
+        .filter(|limit| *limit > 0)
+        .and_then(|limit| usize::try_from(limit).ok())
+        .unwrap_or(DEFAULT_MAX_AVATAR_BYTES)
+}
 
 #[derive(Clone)]
 pub struct ActiveSession {
@@ -35,6 +46,7 @@ pub struct ActiveSession {
     pub token: String,
     pub scopes: Vec<String>,
     pub account: AccountSummary,
+    pub capabilities: Option<ServerCapabilities>,
     pub http: Client,
 }
 
@@ -45,7 +57,12 @@ impl ActiveSession {
             client_id: self.config.client_id.clone(),
             scopes: self.scopes.clone(),
             account: self.account.clone(),
+            capabilities: self.capabilities.clone(),
         }
+    }
+
+    pub fn max_avatar_bytes(&self) -> usize {
+        max_avatar_bytes_for(self.capabilities.as_ref())
     }
 
     fn api_url(&self, path: &str) -> String {
@@ -197,12 +214,17 @@ impl SessionStore {
             };
             let account =
                 fetch_account(&pending.http, &pending.base_url, &token.access_token).await?;
+            let capabilities =
+                fetch_capabilities(&pending.http, &pending.base_url, &token.access_token)
+                    .await
+                    .ok();
             let session = ActiveSession {
                 config: pending.config.clone(),
                 base_url: pending.base_url.clone(),
                 token: token.access_token,
                 scopes,
                 account: account.clone(),
+                capabilities,
                 http: pending.http.clone(),
             };
 
@@ -295,6 +317,12 @@ impl SessionStore {
         }
     }
 
+    pub fn avatar_max_bytes(&self) -> usize {
+        self.active()
+            .map(|session| session.max_avatar_bytes())
+            .unwrap_or(DEFAULT_MAX_AVATAR_BYTES)
+    }
+
     pub async fn restore(&self) -> Result<Option<SessionInfo>, String> {
         if let Some(session) = self.active() {
             // Re-read the identity so a custom avatar or display-name change made
@@ -304,6 +332,11 @@ impl SessionStore {
                 Ok(account) => {
                     let mut updated = session.clone();
                     updated.account = account;
+                    if let Ok(capabilities) =
+                        fetch_capabilities(&session.http, &session.base_url, &session.token).await
+                    {
+                        updated.capabilities = Some(capabilities);
+                    }
                     *self.active.write().expect("session lock poisoned") = Some(updated.clone());
                     let store = self.store.clone();
                     let summary = serde_json::to_string(&updated.account).unwrap_or_default();
@@ -363,12 +396,14 @@ impl SessionStore {
                     .map(|scope| (*scope).to_owned())
                     .collect()
             });
+        let capabilities = fetch_capabilities(&http, &base_url, &token).await.ok();
         let session = ActiveSession {
             config,
             base_url,
             token,
             scopes,
             account,
+            capabilities,
             http,
         };
         *self.active.write().expect("session lock poisoned") = Some(session);
@@ -517,7 +552,7 @@ impl SessionStore {
             .bytes()
             .await
             .map_err(|error| format!("Could not read avatar: {error}"))?;
-        if bytes.len() > 16 * 1024 * 1024 {
+        if bytes.len() > session.max_avatar_bytes() {
             return Err("Avatar response was unexpectedly large.".to_owned());
         }
         Ok((content_type, bytes.to_vec()))
@@ -529,10 +564,10 @@ impl SessionStore {
         media_type: &str,
     ) -> Result<ApiResponse, String> {
         let media_type = normalize_avatar_media_type(media_type)?;
-        validate_avatar_bytes(&bytes)?;
         let session = self
             .active()
             .ok_or_else(|| "Sign in to your Melodee server first.".to_owned())?;
+        validate_avatar_bytes(&bytes, session.max_avatar_bytes())?;
         let response = session
             .http
             .post(session.api_url("/api/v1/profile/avatar"))
@@ -699,7 +734,7 @@ fn build_http_client(config: &ServerConfig) -> Result<Client, String> {
         let bytes = fs::read(ca_path.trim())
             .map_err(|error| format!("Could not read the CA certificate at {ca_path}: {error}"))?;
         for certificate in pem_certificates(&bytes)? {
-            builder = builder.add_root_certificate(certificate);
+            builder = builder.tls_certs_merge([certificate]);
         }
     }
     builder
@@ -914,7 +949,7 @@ pub async fn probe_server(config: ServerConfig) -> Result<ServerProbe, String> {
         None
     } else {
         Some(format!(
-            "This server exposes API {version}. MeloJam requires Melodee API 1.16 or newer in the 1.x line."
+            "This server exposes API {version}. MeloJam requires Melodee API 1.17 or newer in the 1.x line."
         ))
     };
     Ok(ServerProbe {
@@ -933,22 +968,39 @@ fn api_version_supported(version: &str) -> bool {
         .filter_map(|part| part.parse::<u32>().ok());
     let major = parts.next().unwrap_or(0);
     let minor = parts.next().unwrap_or(0);
-    major == 1 && minor >= 16
+    major == 1 && minor >= 17
+}
+
+fn format_byte_limit(bytes: usize) -> String {
+    const MIB: usize = 1024 * 1024;
+    if bytes >= MIB && bytes.is_multiple_of(MIB) {
+        format!("{} MiB", bytes / MIB)
+    } else if bytes >= MIB {
+        format!("{:.1} MiB", bytes as f64 / MIB as f64)
+    } else if bytes >= 1024 && bytes.is_multiple_of(1024) {
+        format!("{} KiB", bytes / 1024)
+    } else {
+        format!("{bytes} bytes")
+    }
 }
 
 pub fn decode_avatar_upload(
     bytes_base64: &str,
     media_type: &str,
+    max_bytes: usize,
 ) -> Result<(Vec<u8>, String), String> {
     let media_type = normalize_avatar_media_type(media_type)?;
     let encoded = bytes_base64.trim();
-    if encoded.len() > (MAX_AVATAR_BYTES.div_ceil(3) * 4) + 8 {
-        return Err("Avatars must be 10 MiB or smaller.".to_owned());
+    if encoded.len() > max_bytes.div_ceil(3).saturating_mul(4).saturating_add(8) {
+        return Err(format!(
+            "Avatars must be {} or smaller.",
+            format_byte_limit(max_bytes)
+        ));
     }
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(encoded)
         .map_err(|_| "The avatar image could not be decoded.".to_owned())?;
-    validate_avatar_bytes(&bytes)?;
+    validate_avatar_bytes(&bytes, max_bytes)?;
     Ok((bytes, media_type))
 }
 
@@ -960,14 +1012,42 @@ fn normalize_avatar_media_type(media_type: &str) -> Result<String, String> {
     Ok(normalized)
 }
 
-fn validate_avatar_bytes(bytes: &[u8]) -> Result<(), String> {
+fn validate_avatar_bytes(bytes: &[u8], max_bytes: usize) -> Result<(), String> {
     if bytes.is_empty() {
         return Err("Choose an avatar image to upload.".to_owned());
     }
-    if bytes.len() > MAX_AVATAR_BYTES {
-        return Err("Avatars must be 10 MiB or smaller.".to_owned());
+    if bytes.len() > max_bytes {
+        return Err(format!(
+            "Avatars must be {} or smaller.",
+            format_byte_limit(max_bytes)
+        ));
     }
     Ok(())
+}
+
+pub async fn fetch_capabilities(
+    http: &Client,
+    base_url: &str,
+    token: &str,
+) -> Result<ServerCapabilities, String> {
+    let response = http
+        .get(format!("{base_url}/api/v1/capabilities"))
+        .bearer_auth(token)
+        .timeout(Duration::from_secs(20))
+        .send()
+        .await
+        .map_err(|error| format!("could not read server capabilities: {error}"))?;
+    let status = response.status();
+    let body: Value = response.json().await.unwrap_or(Value::Null);
+    if !status.is_success() {
+        return Err(format!(
+            "server capabilities request failed with HTTP {}: {}",
+            status.as_u16(),
+            extract_error_message(&body, status)
+        ));
+    }
+    serde_json::from_value::<ServerCapabilities>(body)
+        .map_err(|error| format!("unexpected capabilities response: {error}"))
 }
 
 async fn profile_avatar_response(response: reqwest::Response) -> Result<ApiResponse, String> {
@@ -990,9 +1070,10 @@ async fn profile_avatar_response(response: reqwest::Response) -> Result<ApiRespo
 #[cfg(test)]
 mod tests {
     use super::{
-        api_version_supported, decode_avatar_upload, normalized_base, resolve_media_url,
-        validate_api_path,
+        api_version_supported, decode_avatar_upload, max_avatar_bytes_for, normalized_base,
+        resolve_media_url, validate_api_path,
     };
+    use crate::models::ServerCapabilities;
 
     #[test]
     fn normalizes_server_origins() {
@@ -1093,23 +1174,50 @@ mod tests {
 
     #[test]
     fn requires_the_native_api_major_version() {
-        assert!(api_version_supported("1.16.0"));
+        assert!(api_version_supported("1.17.0"));
         assert!(api_version_supported("1.17.2"));
-        assert!(!api_version_supported("1.15.9"));
+        assert!(api_version_supported("1.18.0"));
+        assert!(!api_version_supported("1.16.9"));
         assert!(!api_version_supported("2.0.0"));
         assert!(!api_version_supported("0.9.0"));
     }
 
     #[test]
+    fn uses_the_advertised_artwork_limit_with_a_fallback() {
+        assert_eq!(max_avatar_bytes_for(None), 50 * 1024 * 1024);
+        let capabilities = ServerCapabilities {
+            max_artwork_bytes: Some(20 * 1024 * 1024),
+            ..ServerCapabilities::default()
+        };
+        assert_eq!(max_avatar_bytes_for(Some(&capabilities)), 20 * 1024 * 1024);
+        let zero = ServerCapabilities {
+            max_artwork_bytes: Some(0),
+            ..ServerCapabilities::default()
+        };
+        assert_eq!(max_avatar_bytes_for(Some(&zero)), 50 * 1024 * 1024);
+        let parsed: ServerCapabilities = serde_json::from_value(serde_json::json!({
+            "apiVersion": "1.17.0",
+            "serverVersion": "1.17.0",
+            "maxArtworkBytes": 1048576,
+            "accountAvatar": true
+        }))
+        .unwrap();
+        assert_eq!(parsed.max_artwork_bytes, Some(1048576));
+        assert_eq!(parsed.api_version.as_deref(), Some("1.17.0"));
+    }
+
+    #[test]
     fn validates_avatar_uploads_before_sending() {
-        assert!(decode_avatar_upload("not-base64", "image/png").is_err());
-        assert!(decode_avatar_upload("", "image/png").is_err());
-        assert!(decode_avatar_upload("aGVsbG8=", "image/gif").is_err());
-        let (bytes, media_type) = decode_avatar_upload("aGVsbG8=", "IMAGE/PNG").unwrap();
+        let ten_mib = 10 * 1024 * 1024;
+        assert!(decode_avatar_upload("not-base64", "image/png", ten_mib).is_err());
+        assert!(decode_avatar_upload("", "image/png", ten_mib).is_err());
+        assert!(decode_avatar_upload("aGVsbG8=", "image/gif", ten_mib).is_err());
+        let (bytes, media_type) = decode_avatar_upload("aGVsbG8=", "IMAGE/PNG", ten_mib).unwrap();
         assert_eq!(bytes, b"hello");
         assert_eq!(media_type, "image/png");
         let oversized = "a".repeat(14 * 1024 * 1024);
-        assert!(decode_avatar_upload(&oversized, "image/jpeg").is_err());
+        assert!(decode_avatar_upload(&oversized, "image/jpeg", ten_mib).is_err());
+        assert!(decode_avatar_upload(&oversized, "image/jpeg", 50 * 1024 * 1024).is_ok());
     }
 
     #[test]

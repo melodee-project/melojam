@@ -1,5 +1,6 @@
 use std::collections::hash_map::RandomState;
 use std::collections::{HashMap, HashSet};
+use std::fmt::Write as _;
 use std::fs::{self, File};
 use std::hash::{BuildHasher, Hasher};
 use std::io::BufReader;
@@ -7,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use rodio::{Decoder, OutputStream, OutputStreamHandle, Sink};
+use rodio::{Decoder, DeviceSinkBuilder, MixerDeviceSink, Player};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter};
@@ -52,9 +53,8 @@ enum AudioEvent {
 }
 
 struct AudioWorker {
-    stream: Option<OutputStream>,
-    handle: Option<OutputStreamHandle>,
-    sink: Option<Sink>,
+    stream: Option<MixerDeviceSink>,
+    sink: Option<Player>,
     current_generation: Option<u64>,
     volume: f32,
     last_progress: Instant,
@@ -64,7 +64,6 @@ impl AudioWorker {
     fn new() -> Self {
         Self {
             stream: None,
-            handle: None,
             sink: None,
             current_generation: None,
             volume: 0.8,
@@ -101,12 +100,9 @@ impl AudioWorker {
                         return;
                     }
                 };
-                if self.handle.is_none() {
-                    match OutputStream::try_default() {
-                        Ok((new_stream, new_handle)) => {
-                            self.stream = Some(new_stream);
-                            self.handle = Some(new_handle);
-                        }
+                if self.stream.is_none() {
+                    match DeviceSinkBuilder::open_default_sink() {
+                        Ok(new_stream) => self.stream = Some(new_stream),
                         Err(error) => {
                             let _ = events.send(AudioEvent::Error {
                                 generation: Some(generation),
@@ -116,19 +112,10 @@ impl AudioWorker {
                         }
                     }
                 }
-                let Some(output_handle) = self.handle.as_ref() else {
+                let Some(device_sink) = self.stream.as_ref() else {
                     return;
                 };
-                let new_sink = match Sink::try_new(output_handle) {
-                    Ok(sink) => sink,
-                    Err(error) => {
-                        let _ = events.send(AudioEvent::Error {
-                            generation: Some(generation),
-                            message: format!("Could not open audio playback: {error}"),
-                        });
-                        return;
-                    }
-                };
+                let new_sink = Player::connect_new(device_sink.mixer());
                 if let Some(old_sink) = self.sink.take() {
                     old_sink.stop();
                 }
@@ -1299,7 +1286,11 @@ async fn prepare_audio_file(
     if let Some(digest) = asset.digest.as_deref() {
         hasher.update(digest.as_bytes());
     }
-    let digest = format!("{:x}", hasher.finalize());
+    let digest_bytes = hasher.finalize();
+    let mut digest = String::with_capacity(digest_bytes.len() * 2);
+    for byte in digest_bytes {
+        let _ = write!(digest, "{byte:02x}");
+    }
     let extension = asset
         .format
         .as_deref()

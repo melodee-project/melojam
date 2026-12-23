@@ -422,6 +422,25 @@ export type Profile = {
   nowPlaying?: unknown[];
 };
 
+export type ServerCapabilities = {
+  apiVersion: string;
+  serverVersion: string;
+  authentication?: string[];
+  defaultPageSize?: number;
+  maxPageSize?: number;
+  maxArtworkBytes?: number;
+  rangeStreaming?: boolean;
+  streamValidator?: string;
+  playPolicyRevision?: number;
+  playMinimumPlayedMs?: number;
+  playMinimumFractionBasisPoints?: number;
+  accountAvatar?: boolean;
+  trackContext?: boolean;
+  mixFilters?: boolean;
+  communityRatings?: boolean;
+  favoritesReleases?: boolean;
+};
+
 export type SessionInfo = {
   serverUrl: string;
   clientId: string;
@@ -431,6 +450,7 @@ export type SessionInfo = {
     displayName: string;
     avatarRevision: number | null;
   };
+  capabilities?: ServerCapabilities | null;
 };
 
 export type DevicePrompt = {

@@ -218,8 +218,14 @@ export function SettingsPage({ session, onSignOut }: Props) {
           <dl className="about-list">
             <div><dt>App</dt><dd>MeloJam {appVersion}</dd></div>
             <div><dt>Server</dt><dd>{session.serverUrl}</dd></div>
+            {session.capabilities?.serverVersion ? (
+              <div><dt>Melodee</dt><dd>{session.capabilities.serverVersion}</dd></div>
+            ) : null}
             <div><dt>Client ID</dt><dd>{session.clientId}</dd></div>
-            <div><dt>Native API</dt><dd>Melodee 1.16+</dd></div>
+            <div>
+              <dt>Native API</dt>
+              <dd>{session.capabilities?.apiVersion ? `Melodee ${session.capabilities.apiVersion}` : "Melodee 1.17+"}</dd>
+            </div>
           </dl>
           <button type="button" className="button button--quiet button--danger-quiet" onClick={onSignOut}>
             <LogOut size={16} /> Sign out of Melodee

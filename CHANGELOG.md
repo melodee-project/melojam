@@ -11,11 +11,13 @@ versions were not tagged or published.
 ## [Unreleased]
 
 ### Added
-- **Settings → Your account** now edits your listener profile through Melodee's profile settings API: display name, public-profile visibility, tagline, verified email display, website URL display, public profile link copy/open, and JPEG/PNG avatar upload or removal with local validation and cache/principal refresh (Melodee ADR-0095). When the server refuses profile changes for a device credential, the editor explains the restriction and keeps the Melodee account link available.
+- **Settings → Your account** now edits your listener profile through Melodee's profile settings API: display name, public-profile visibility, tagline, verified email display, website URL display, public profile link copy/open, and JPEG/PNG avatar upload or removal with local validation and cache/principal refresh (Melodee ADR-0095). Avatar validation and editor copy follow the server-advertised `maxArtworkBytes` capability (50 MiB fallback; Melodee ADR-0101). When the server refuses profile changes for a device credential, the editor explains the restriction and keeps the Melodee account link available.
+- Sessions fetch `/api/v1/capabilities` after sign-in/restore, expose the server and API versions in Settings, and use the advertised artwork/avatar size limit; the player also reports the server version alongside the native API version.
 - Search tabs show server-provided result counts when the server includes them, and the client types cover the 1.16 `ReleaseDetail.aliases` and `Release.hasPrimaryArtwork` additions.
 
 ### Changed
-- Updated the pinned Melodee Native API contract from **1.13.0** to **1.16.0** and raised the minimum supported server to **API 1.16+** in the 1.x line (Melodee ADR-0016). Documentation, the pinned contract badge and the verification notes now reflect 1.16.
+- Refreshed direct Rust and frontend dependencies to their latest releases, including Tauri 2.13, reqwest 0.13 (rustls), rodio 0.23, rusqlite 0.44, sha2 0.11, base64 0.23, tokio 1.55, uuid 1.30, TypeScript 7.1, Vite 8.4, React Query 5.108 and lucide-react 1.94, plus pnpm 12.30 and current GitHub Actions majors. The documented Rust minimum is now 1.92+.
+- Updated the pinned Melodee Native API contract from **1.13.0** to **1.17.0** (tag `v1.17.0`) and raised the minimum supported server to **API 1.17+** in the 1.x line (Melodee ADR-0016). Documentation, the pinned contract badge and the verification notes now reflect 1.17; administrative artwork-management additions in 1.17 remain outside the player gateway.
 - **Library** → **Releases** now shows the most recently updated Releases first and **Library** → **Artists** shows the newest Artists added to the catalog first. The lists use the server's catalog `sort`/`direction` parameters and sorted cursors (Melodee ADR-0016); servers without those additive parameters keep their previous order.
 
 ### Fixed

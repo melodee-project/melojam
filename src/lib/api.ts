@@ -33,6 +33,7 @@ import type {
   ReleaseDetail,
   RepeatMode,
   SearchResults,
+  ServerCapabilities,
   ServerConfig,
   ServerProbe,
   SessionInfo,
@@ -250,6 +251,7 @@ export const catalogApi = {
       `/api/v1/stats/listening${query({ fromMillis, toMillis, timezone, limit })}`,
     ),
   genres: () => api.get<{ items?: Array<{ name: string }> }>("/api/v1/genres"),
+  capabilities: () => api.get<ServerCapabilities>("/api/v1/capabilities"),
 };
 
 export function newIdempotencyKey(): string {

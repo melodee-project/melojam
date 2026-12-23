@@ -33,6 +33,27 @@ pub struct AccountSummary {
     pub avatar_revision: Option<i64>,
 }
 
+/// Additive server capabilities advertised by `/api/v1/capabilities`.
+///
+/// Fields stay optional so a server that omits an additive property keeps the
+/// client's documented fallback instead of failing the whole session.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ServerCapabilities {
+    #[serde(default)]
+    pub api_version: Option<String>,
+    #[serde(default)]
+    pub server_version: Option<String>,
+    #[serde(default)]
+    pub max_artwork_bytes: Option<u64>,
+    #[serde(default)]
+    pub account_avatar: Option<bool>,
+    #[serde(default)]
+    pub default_page_size: Option<u32>,
+    #[serde(default)]
+    pub max_page_size: Option<u32>,
+}
+
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionInfo {
@@ -40,6 +61,8 @@ pub struct SessionInfo {
     pub client_id: String,
     pub scopes: Vec<String>,
     pub account: AccountSummary,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub capabilities: Option<ServerCapabilities>,
 }
 
 #[derive(Clone, Debug, Serialize)]

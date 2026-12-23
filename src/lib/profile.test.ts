@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   buildProfileUpdate,
+  DEFAULT_MAX_AVATAR_BYTES,
+  formatByteLimit,
   normalizeWebsiteUrl,
   profileDraft,
+  resolveAvatarMaxBytes,
+  validateAvatarSize,
   validateProfileDraft,
 } from "./profile";
 import type { ProfileSettings } from "./types";
@@ -94,5 +98,19 @@ describe("profile editing helpers", () => {
     expect(buildProfileUpdate(settings, draft)).toEqual({
       websiteUrl: "https://example.com/",
     });
+  });
+
+  it("uses the server-advertised avatar limit with a 50 MiB fallback", () => {
+    expect(DEFAULT_MAX_AVATAR_BYTES).toBe(50 * 1024 * 1024);
+    expect(resolveAvatarMaxBytes(undefined)).toBe(DEFAULT_MAX_AVATAR_BYTES);
+    expect(resolveAvatarMaxBytes(0)).toBe(DEFAULT_MAX_AVATAR_BYTES);
+    expect(resolveAvatarMaxBytes(2 * 1024 * 1024)).toBe(2 * 1024 * 1024);
+    expect(validateAvatarSize(0)).toMatch(/Choose an avatar/);
+    expect(validateAvatarSize(2 * 1024 * 1024, 2 * 1024 * 1024)).toBeNull();
+    expect(validateAvatarSize(2 * 1024 * 1024 + 1, 2 * 1024 * 1024)).toBe(
+      "Avatars must be 2 MiB or smaller.",
+    );
+    expect(formatByteLimit(50 * 1024 * 1024)).toBe("50 MiB");
+    expect(formatByteLimit(1536 * 1024)).toBe("1.5 MiB");
   });
 });
