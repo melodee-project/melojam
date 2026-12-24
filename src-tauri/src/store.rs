@@ -3,13 +3,29 @@ use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::Value;
 
 use crate::models::QueuePersisted;
 
 const VOLUME_KEY: &str = "player.volume";
-pub const OUTBOX_MAX_ATTEMPTS: i64 = 20;
+pub const OUTBOX_MAX_AGE_MILLIS: i64 = 7 * 24 * 60 * 60 * 1000;
+
+pub fn backoff_millis(after_attempt: i64) -> i64 {
+    let exponent = after_attempt.max(1).saturating_sub(1).min(20);
+    (60_000_i64.saturating_mul(1_i64 << exponent)).min(6 * 60 * 60 * 1000)
+}
+
+fn has_column(connection: &Connection, table: &str, column: &str) -> Result<bool> {
+    let mut statement = connection.prepare(&format!("PRAGMA table_info({table})"))?;
+    let names = statement.query_map([], |row| row.get::<_, String>(1))?;
+    for name in names {
+        if name? == column {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
 
 fn queue_key(account_id: &str) -> String {
     format!("player.queue.{account_id}")
@@ -35,27 +51,22 @@ impl Store {
                 account_id TEXT NOT NULL DEFAULT '',
                 payload TEXT NOT NULL,
                 created_at INTEGER NOT NULL,
-                attempts INTEGER NOT NULL DEFAULT 0
+                attempts INTEGER NOT NULL DEFAULT 0,
+                next_attempt_at INTEGER NOT NULL DEFAULT 0
             );
             ",
         )?;
-        // Forward-compatible migration for databases created before reports
-        // were scoped to the account that produced them.
-        let has_account = {
-            let mut statement = connection.prepare("PRAGMA table_info(outbox)")?;
-            let names = statement.query_map([], |row| row.get::<_, String>(1))?;
-            let mut found = false;
-            for name in names {
-                if name? == "account_id" {
-                    found = true;
-                    break;
-                }
-            }
-            found
-        };
-        if !has_account {
+        // Forward-compatible migrations for databases created before reports
+        // were scoped to accounts or retried with a due time.
+        if !has_column(&connection, "outbox", "account_id")? {
             connection.execute(
                 "ALTER TABLE outbox ADD COLUMN account_id TEXT NOT NULL DEFAULT ''",
+                [],
+            )?;
+        }
+        if !has_column(&connection, "outbox", "next_attempt_at")? {
+            connection.execute(
+                "ALTER TABLE outbox ADD COLUMN next_attempt_at INTEGER NOT NULL DEFAULT 0",
                 [],
             )?;
         }
@@ -136,18 +147,22 @@ impl Store {
             .unwrap_or_default()
             .as_millis() as i64;
         connection.execute(
-            "INSERT OR IGNORE INTO outbox (id, account_id, payload, created_at) VALUES (?1, ?2, ?3, ?4)",
+            "INSERT OR IGNORE INTO outbox (id, account_id, payload, created_at, next_attempt_at) VALUES (?1, ?2, ?3, ?4, ?4)",
             params![id, account_id, payload.to_string(), now],
         )?;
         Ok(())
     }
 
-    pub fn list_outbox(&self, account_id: &str) -> Result<Vec<(String, Value, i64)>> {
+    pub fn list_outbox_due(
+        &self,
+        account_id: &str,
+        now_millis: i64,
+    ) -> Result<Vec<(String, Value, i64)>> {
         let connection = self.connection.lock().expect("outbox store poisoned");
         let mut statement = connection.prepare(
-            "SELECT id, payload, attempts FROM outbox WHERE account_id = ?1 ORDER BY created_at",
+            "SELECT id, payload, attempts FROM outbox WHERE account_id = ?1 AND next_attempt_at <= ?2 ORDER BY created_at",
         )?;
-        let rows = statement.query_map(params![account_id], |row| {
+        let rows = statement.query_map(params![account_id, now_millis], |row| {
             let id: String = row.get(0)?;
             let payload: String = row.get(1)?;
             let attempts: i64 = row.get(2)?;
@@ -169,35 +184,41 @@ impl Store {
         Ok(())
     }
 
-    pub fn bump_outbox_attempt(&self, id: &str) -> Result<()> {
-        let connection = self.connection.lock().expect("outbox store poisoned");
-        connection.execute(
-            "UPDATE outbox SET attempts = attempts + 1 WHERE id = ?1",
-            params![id],
-        )?;
-        // Never let a report that keeps failing accumulate forever.
-        connection.execute(
-            "DELETE FROM outbox WHERE id = ?1 AND attempts >= ?2",
-            params![id, OUTBOX_MAX_ATTEMPTS],
-        )?;
+    pub fn bump_outbox_attempt(&self, id: &str, now_millis: i64) -> Result<()> {
+        let mut connection = self.connection.lock().expect("outbox store poisoned");
+        let transaction = connection.transaction()?;
+        let attempts: Option<i64> = transaction
+            .query_row(
+                "SELECT attempts FROM outbox WHERE id = ?1",
+                params![id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if let Some(attempts) = attempts {
+            let attempts = attempts.saturating_add(1);
+            let next_attempt_at = now_millis.saturating_add(backoff_millis(attempts));
+            transaction.execute(
+                "UPDATE outbox SET attempts = ?2, next_attempt_at = ?3 WHERE id = ?1",
+                params![id, attempts, next_attempt_at],
+            )?;
+        }
+        transaction.commit()?;
         Ok(())
     }
 
-    /// Remove rows that already crossed the retry ceiling (for example rows
-    /// written by an earlier build before the limit was enforced on increment).
-    pub fn prune_outbox(&self, account_id: &str, max_attempts: i64) -> Result<usize> {
+    /// Remove rows older than the retention window, across all accounts.
+    pub fn prune_outbox_expired(&self, now_millis: i64) -> Result<usize> {
         let connection = self.connection.lock().expect("outbox store poisoned");
-        Ok(connection.execute(
-            "DELETE FROM outbox WHERE account_id = ?1 AND attempts >= ?2",
-            params![account_id, max_attempts],
-        )?)
+        let cutoff = now_millis.saturating_sub(OUTBOX_MAX_AGE_MILLIS);
+        Ok(connection.execute("DELETE FROM outbox WHERE created_at < ?1", params![cutoff])?)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::Store;
+    use super::{backoff_millis, Store, OUTBOX_MAX_AGE_MILLIS};
     use crate::models::{QueueEntry, QueueTrack, RepeatMode};
+    use rusqlite::{params, Connection};
     use serde_json::json;
     use std::path::Path;
 
@@ -289,35 +310,157 @@ mod tests {
     }
 
     #[test]
-    fn outbox_attempt_limit_prunes_rows() {
-        let store = Store::open(Path::new(":memory:")).unwrap();
-        let payload = json!({ "eventId": "event-limit", "trackId": "track-a" });
-        store
-            .enqueue_outbox("account-a", "event-limit", &payload)
-            .unwrap();
-        for _ in 0..19 {
-            store.bump_outbox_attempt("event-limit").unwrap();
+    fn outbox_backoff_grows_and_caps_at_six_hours() {
+        assert_eq!(backoff_millis(1), 60_000);
+        assert_eq!(backoff_millis(2), 120_000);
+        assert_eq!(backoff_millis(3), 240_000);
+        assert_eq!(backoff_millis(20), 6 * 60 * 60 * 1000);
+        assert_eq!(backoff_millis(100), 6 * 60 * 60 * 1000);
+        let mut previous = 0;
+        for attempt in 1..=20 {
+            let current = backoff_millis(attempt);
+            assert!(current >= previous);
+            previous = current;
         }
-        assert_eq!(store.list_outbox("account-a").unwrap()[0].2, 19);
-        store.bump_outbox_attempt("event-limit").unwrap();
-        assert!(store.list_outbox("account-a").unwrap().is_empty());
     }
 
     #[test]
-    fn prune_outbox_is_account_scoped() {
+    fn list_outbox_due_excludes_rows_whose_next_attempt_is_future() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        let payload = json!({ "eventId": "event-a", "trackId": "track-a" });
+        store
+            .enqueue_outbox("account-a", "due-now", &payload)
+            .unwrap();
+        store
+            .enqueue_outbox("account-a", "due-later", &payload)
+            .unwrap();
+        {
+            let connection = store.connection.lock().unwrap();
+            connection
+                .execute(
+                    "UPDATE outbox SET next_attempt_at = 1000 WHERE id = 'due-now'",
+                    [],
+                )
+                .unwrap();
+            connection
+                .execute(
+                    "UPDATE outbox SET next_attempt_at = 5000 WHERE id = 'due-later'",
+                    [],
+                )
+                .unwrap();
+        }
+        let due = store.list_outbox_due("account-a", 3000).unwrap();
+        assert_eq!(due.len(), 1);
+        assert_eq!(due[0].0, "due-now");
+    }
+
+    #[test]
+    fn bump_outbox_attempt_reschedules_without_deleting() {
         let store = Store::open(Path::new(":memory:")).unwrap();
         let payload = json!({ "eventId": "event-a", "trackId": "track-a" });
         store
             .enqueue_outbox("account-a", "event-a", &payload)
             .unwrap();
+        let now = crate::player::now_millis();
+        store.bump_outbox_attempt("event-a", now).unwrap();
+        assert!(store.list_outbox_due("account-a", now).unwrap().is_empty());
+        let later = store.list_outbox_due("account-a", now + 60_000).unwrap();
+        assert_eq!(later.len(), 1);
+        assert_eq!(later[0].2, 1);
+        store.bump_outbox_attempt("event-a", now + 60_000).unwrap();
+        assert!(store
+            .list_outbox_due("account-a", now + 60_000)
+            .unwrap()
+            .is_empty());
+        let later = store.list_outbox_due("account-a", now + 180_000).unwrap();
+        assert_eq!(later.len(), 1);
+        assert_eq!(later[0].2, 2);
+    }
+
+    #[test]
+    fn prune_outbox_expired_removes_old_rows_across_accounts() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        let now = crate::player::now_millis();
+        let payload = json!({ "eventId": "event-a", "trackId": "track-a" });
         store
-            .enqueue_outbox("account-b", "event-b", &payload)
+            .enqueue_outbox("account-a", "old-a", &payload)
             .unwrap();
-        store.bump_outbox_attempt("event-a").unwrap();
-        store.bump_outbox_attempt("event-b").unwrap();
-        assert_eq!(store.prune_outbox("account-a", 1).unwrap(), 1);
-        assert!(store.list_outbox("account-a").unwrap().is_empty());
-        assert_eq!(store.list_outbox("account-b").unwrap().len(), 1);
+        store
+            .enqueue_outbox("account-b", "old-b", &payload)
+            .unwrap();
+        store
+            .enqueue_outbox("account-b", "fresh-b", &payload)
+            .unwrap();
+        {
+            let connection = store.connection.lock().unwrap();
+            connection
+                .execute(
+                    "UPDATE outbox SET created_at = ?1 WHERE id = 'old-a'",
+                    params![now - OUTBOX_MAX_AGE_MILLIS - 1],
+                )
+                .unwrap();
+            connection
+                .execute(
+                    "UPDATE outbox SET created_at = ?1 WHERE id = 'old-b'",
+                    params![now - OUTBOX_MAX_AGE_MILLIS - 1],
+                )
+                .unwrap();
+            connection
+                .execute(
+                    "UPDATE outbox SET created_at = ?1 WHERE id = 'fresh-b'",
+                    params![now],
+                )
+                .unwrap();
+        }
+        assert_eq!(store.prune_outbox_expired(now).unwrap(), 2);
+        assert!(store
+            .list_outbox_due("account-a", now + 1)
+            .unwrap()
+            .is_empty());
+        assert_eq!(
+            store.list_outbox_due("account-b", now + 1).unwrap().len(),
+            1
+        );
+    }
+
+    #[test]
+    fn opens_a_legacy_outbox_and_adds_next_attempt_at() {
+        let path =
+            std::env::temp_dir().join(format!("melojam-outbox-{}.sqlite3", uuid::Uuid::new_v4()));
+        {
+            let connection = Connection::open(&path).unwrap();
+            connection
+                .execute_batch(
+                    "CREATE TABLE outbox (
+                        id TEXT PRIMARY KEY,
+                        account_id TEXT NOT NULL DEFAULT '',
+                        payload TEXT NOT NULL,
+                        created_at INTEGER NOT NULL,
+                        attempts INTEGER NOT NULL DEFAULT 0
+                    );
+                    INSERT INTO outbox (id, account_id, payload, created_at, attempts)
+                    VALUES ('legacy', 'account-a', '{\"eventId\":\"legacy\"}', 1, 0);",
+                )
+                .unwrap();
+        }
+        let store = Store::open(&path).unwrap();
+        let names: Vec<String> = {
+            let connection = store.connection.lock().unwrap();
+            let mut statement = connection.prepare("PRAGMA table_info(outbox)").unwrap();
+            statement
+                .query_map([], |row| row.get::<_, String>(1))
+                .unwrap()
+                .map(|name| name.unwrap())
+                .collect()
+        };
+        assert!(names.iter().any(|name| name == "next_attempt_at"));
+        let due = store.list_outbox_due("account-a", i64::MAX).unwrap();
+        assert_eq!(due.len(), 1);
+        assert_eq!(due[0].0, "legacy");
+        drop(store);
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(path.with_extension("sqlite3-wal"));
+        let _ = std::fs::remove_file(path.with_extension("sqlite3-shm"));
     }
 
     #[test]
@@ -330,12 +473,22 @@ mod tests {
         store
             .enqueue_outbox("account-a", "event-1", &payload)
             .unwrap();
-        let items = store.list_outbox("account-a").unwrap();
+        let now = crate::player::now_millis();
+        let items = store.list_outbox_due("account-a", now + 1).unwrap();
         assert_eq!(items.len(), 1);
-        assert!(store.list_outbox("account-b").unwrap().is_empty());
-        store.bump_outbox_attempt("event-1").unwrap();
-        assert_eq!(store.list_outbox("account-a").unwrap()[0].2, 1);
+        assert!(store
+            .list_outbox_due("account-b", now + 1)
+            .unwrap()
+            .is_empty());
+        store.bump_outbox_attempt("event-1", now).unwrap();
+        assert_eq!(
+            store.list_outbox_due("account-a", now + 60_000).unwrap()[0].2,
+            1
+        );
         store.remove_outbox("event-1").unwrap();
-        assert!(store.list_outbox("account-a").unwrap().is_empty());
+        assert!(store
+            .list_outbox_due("account-a", now + 60_000)
+            .unwrap()
+            .is_empty());
     }
 }

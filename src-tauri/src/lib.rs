@@ -167,6 +167,7 @@ async fn api_request(
         .session
         .api_request(&method, &path, body, idempotency_key.as_deref())
         .await
+        .map_err(String::from)
 }
 
 #[tauri::command]
@@ -503,5 +504,19 @@ mod tests {
         let rgba = icon.to_rgba8();
         assert_eq!(rgba.get_pixel(0, 0)[3], 0);
         assert!(rgba.get_pixel(32, 32).0[0] > 20);
+    }
+
+    #[test]
+    fn production_csp_excludes_the_dev_server() {
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let security = &config["app"]["security"];
+        let csp = security["csp"].as_str().expect("production csp");
+        let dev_csp = security["devCsp"].as_str().expect("development csp");
+        assert!(csp.contains("ipc:"));
+        assert!(csp.contains("http://ipc.localhost"));
+        assert!(!csp.contains("localhost:1420"));
+        assert!(dev_csp.contains("ws://localhost:1420"));
+        assert!(dev_csp.contains("http://localhost:1420"));
     }
 }

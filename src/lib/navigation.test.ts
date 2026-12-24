@@ -28,16 +28,12 @@ describe("release back target", () => {
   });
 
   it("rejects a non-local or unlabeled origin", () => {
-    expect(
-      releaseBackTarget({ back: { to: "https://example.com", label: "Other" } }),
-    ).toEqual({
+    expect(releaseBackTarget({ back: { to: "https://example.com", label: "Other" } })).toEqual({
       to: "/library/releases",
       label: "Releases",
       errorLabel: "Back to releases",
     });
-    expect(
-      releaseBackTarget({ back: { to: "/artists/artist-1", label: "   " } }),
-    ).toEqual({
+    expect(releaseBackTarget({ back: { to: "/artists/artist-1", label: "   " } })).toEqual({
       to: "/library/releases",
       label: "Releases",
       errorLabel: "Back to releases",

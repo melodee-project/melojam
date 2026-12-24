@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
 import { Disc3, ListPlus, MoreHorizontal, Play, Plus, UserRound } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { usePlayerStore } from "../lib/playerStore";
 import { openPlaylistPicker } from "../lib/playlistPicker";
 import type { QueueTrack } from "../lib/types";
@@ -18,14 +18,16 @@ export function TrackMenu({ track, compact = false }: Props) {
   const [flip, setFlip] = useState(false);
   const enqueue = usePlayerStore((state) => state.enqueue);
 
-  const close = () => {
+  const close = useCallback(() => {
     const details = detailsRef.current;
     if (!details) return;
     details.open = false;
     setOpen(false);
     setFlip(false);
-    details.closest<HTMLElement>(".track-row, .playlist-row, .release-track-row")?.removeAttribute("data-menu-open");
-  };
+    details
+      .closest<HTMLElement>(".track-row, .playlist-row, .release-track-row")
+      ?.removeAttribute("data-menu-open");
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -46,7 +48,7 @@ export function TrackMenu({ track, compact = false }: Props) {
       document.removeEventListener("pointerdown", onPointerDown, true);
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [open]);
+  }, [open, close]);
 
   return (
     <details

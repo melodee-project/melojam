@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { ArrowRight, LoaderCircle, Search, X } from "lucide-react";
-import { catalogApi } from "../lib/api";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArtistCard, ReleaseCard } from "../components/EntityCards";
 import { EmptyState, InlineError } from "../components/PageBits";
 import { TrackTable } from "../components/TrackTable";
+import { catalogApi } from "../lib/api";
 
 type Tab = "all" | "artists" | "releases" | "tracks";
 
@@ -84,7 +84,11 @@ export function SearchPage() {
     <div className="page search-page">
       <header className="search-header">
         <span className="eyebrow">Look closer</span>
-        <h1>Find something worth<br /><em>keeping.</em></h1>
+        <h1>
+          Find something worth
+          <br />
+          <em>keeping.</em>
+        </h1>
         <div className="search-field">
           <Search size={21} />
           <input
@@ -98,7 +102,15 @@ export function SearchPage() {
             spellCheck={false}
           />
           {query ? (
-            <button type="button" className="icon-button icon-button--tiny" aria-label="Clear search" onClick={() => { setQuery(""); inputRef.current?.focus(); }}>
+            <button
+              type="button"
+              className="icon-button icon-button--tiny"
+              aria-label="Clear search"
+              onClick={() => {
+                setQuery("");
+                inputRef.current?.focus();
+              }}
+            >
               <X size={17} />
             </button>
           ) : null}
@@ -141,7 +153,9 @@ export function SearchPage() {
           </div>
         </div>
       ) : loading || typing ? (
-        <div className="search-loading"><LoaderCircle className="spin" size={20} /> Searching the stacks…</div>
+        <div className="search-loading">
+          <LoaderCircle className="spin" size={20} /> Searching the stacks…
+        </div>
       ) : error ? (
         <InlineError
           message={error instanceof Error ? error.message : "Please try again."}
@@ -158,13 +172,17 @@ export function SearchPage() {
           {artists.length > 0 ? (
             <section className="section">
               <div className="section-head">
-                <h2 className="section-title">Artists <span className="section-count">{artists.length}</span></h2>
+                <h2 className="section-title">
+                  Artists <span className="section-count">{artists.length}</span>
+                </h2>
                 <button type="button" className="section-link" onClick={() => setTab("artists")}>
                   See all artists <ArrowRight size={15} />
                 </button>
               </div>
               <div className="entity-grid entity-grid--artists">
-                {artists.slice(0, 6).map((artist) => <ArtistCard key={artist.id} artist={artist} />)}
+                {artists.slice(0, 6).map((artist) => (
+                  <ArtistCard key={artist.id} artist={artist} />
+                ))}
               </div>
             </section>
           ) : null}
@@ -172,13 +190,17 @@ export function SearchPage() {
           {releases.length > 0 ? (
             <section className="section">
               <div className="section-head">
-                <h2 className="section-title">Releases <span className="section-count">{releases.length}</span></h2>
+                <h2 className="section-title">
+                  Releases <span className="section-count">{releases.length}</span>
+                </h2>
                 <button type="button" className="section-link" onClick={() => setTab("releases")}>
                   See all releases <ArrowRight size={15} />
                 </button>
               </div>
               <div className="entity-grid">
-                {releases.slice(0, 8).map((release) => <ReleaseCard key={release.id} release={release} />)}
+                {releases.slice(0, 8).map((release) => (
+                  <ReleaseCard key={release.id} release={release} />
+                ))}
               </div>
             </section>
           ) : null}
@@ -186,7 +208,9 @@ export function SearchPage() {
           {tracks.length > 0 ? (
             <section className="section">
               <div className="section-head">
-                <h2 className="section-title">Tracks <span className="section-count">{tracks.length}</span></h2>
+                <h2 className="section-title">
+                  Tracks <span className="section-count">{tracks.length}</span>
+                </h2>
                 <button type="button" className="section-link" onClick={() => setTab("tracks")}>
                   See all tracks <ArrowRight size={15} />
                 </button>
@@ -203,12 +227,16 @@ export function SearchPage() {
           </div>
           {tab === "artists" ? (
             <div className="entity-grid entity-grid--artists">
-              {artists.map((artist) => <ArtistCard key={artist.id} artist={artist} />)}
+              {artists.map((artist) => (
+                <ArtistCard key={artist.id} artist={artist} />
+              ))}
             </div>
           ) : null}
           {tab === "releases" ? (
             <div className="entity-grid">
-              {releases.map((release) => <ReleaseCard key={release.id} release={release} />)}
+              {releases.map((release) => (
+                <ReleaseCard key={release.id} release={release} />
+              ))}
             </div>
           ) : null}
           {tab === "tracks" ? <TrackTable tracks={tracks} label="Search result tracks" /> : null}

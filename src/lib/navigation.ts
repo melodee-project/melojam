@@ -24,7 +24,5 @@ export function releaseBackTarget(state: unknown): BackTarget {
     return releasesBack;
   }
   const trimmed = label.trim();
-  return trimmed
-    ? { to, label: trimmed, errorLabel: `Back to ${trimmed}` }
-    : releasesBack;
+  return trimmed ? { to, label: trimmed, errorLabel: `Back to ${trimmed}` } : releasesBack;
 }

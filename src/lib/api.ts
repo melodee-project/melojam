@@ -17,14 +17,14 @@ import type {
   MqlValidation,
   NotificationSettings,
   Page,
+  PlayerQueue,
+  PlayerSnapshot,
   Playlist,
   PlaylistCount,
   PlaylistDetail,
   PlaylistEntry,
   PlaylistEvaluationPage,
   PlaylistSnapshot,
-  PlayerQueue,
-  PlayerSnapshot,
   Principal,
   ProfileSettings,
   ProfileSettingsUpdate,
@@ -53,6 +53,8 @@ export class ApiError extends Error {
   }
 }
 
+export const SESSION_EXPIRED_EVENT = "melojam:session-expired";
+
 export function errorMessage(error: unknown): string {
   if (typeof error === "string") return error;
   if (error instanceof Error) return error.message;
@@ -64,14 +66,10 @@ export function errorMessage(error: unknown): string {
 
 type ApiEnvelope = { status: number; data: unknown };
 
-function reportInvokeFailure(error: unknown): never {
-  if (typeof error === "string" && error.toLowerCase().includes("sign-in has expired")) {
-    window.dispatchEvent(new CustomEvent("melojam:session-expired"));
-  }
-  throw error;
-}
-
 function unwrapEnvelope<T>(envelope: ApiEnvelope): T {
+  if (envelope.status === 401) {
+    window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT));
+  }
   if (envelope.status >= 400) {
     const data = envelope.data as { error?: { code?: string; message?: string } } | null;
     const code = data?.error?.code ?? "request_failed";
@@ -81,25 +79,17 @@ function unwrapEnvelope<T>(envelope: ApiEnvelope): T {
   return envelope.data as T;
 }
 
-async function request<T>(
-  method: string,
-  path: string,
-  body?: unknown,
-  idempotencyKey?: string,
-): Promise<T> {
-  let envelope: ApiEnvelope;
-  try {
-    envelope = await invoke<ApiEnvelope>("api_request", {
-      method,
-      path,
-      body: body === undefined ? null : body,
-      idempotencyKey: idempotencyKey ?? null,
-    });
-  } catch (error) {
-    reportInvokeFailure(error);
-  }
+async function request<T>(method: string, path: string, body?: unknown, idempotencyKey?: string): Promise<T> {
+  const envelope = await invoke<ApiEnvelope>("api_request", {
+    method,
+    path,
+    body: body === undefined ? null : body,
+    idempotencyKey: idempotencyKey ?? null,
+  });
   return unwrapEnvelope<T>(envelope);
 }
+
+const segment = (value: string) => encodeURIComponent(value).replaceAll(".", "%2E");
 
 function query(params: Record<string, string | number | boolean | null | undefined>): string {
   const search = new URLSearchParams();
@@ -119,8 +109,7 @@ export const api = {
   put: <T>(path: string, body?: unknown, idempotencyKey?: string) =>
     request<T>("PUT", path, body, idempotencyKey),
   patch: <T>(path: string, body?: unknown) => request<T>("PATCH", path, body),
-  delete: <T>(path: string, idempotencyKey?: string) =>
-    request<T>("DELETE", path, undefined, idempotencyKey),
+  delete: <T>(path: string, idempotencyKey?: string) => request<T>("DELETE", path, undefined, idempotencyKey),
 };
 
 export const playerCommands = {
@@ -132,8 +121,7 @@ export const playerCommands = {
     }),
   enqueue: (tracks: QueueTrack[], mode: "next" | "end") =>
     invoke<PlayerSnapshot>("player_enqueue", { request: { tracks, mode } }),
-  removeEntry: (occurrenceId: string) =>
-    invoke<PlayerSnapshot>("player_remove_entry", { occurrenceId }),
+  removeEntry: (occurrenceId: string) => invoke<PlayerSnapshot>("player_remove_entry", { occurrenceId }),
   moveEntry: (occurrenceId: string, offset: number) =>
     invoke<PlayerSnapshot>("player_move_entry", { occurrenceId, offset }),
   clear: () => invoke<PlayerSnapshot>("player_clear_queue"),
@@ -145,10 +133,8 @@ export const playerCommands = {
   resume: () => invoke<PlayerSnapshot>("player_resume"),
   seek: (positionMs: number) => invoke<PlayerSnapshot>("player_seek", { positionMs }),
   setVolume: (volume: number) => invoke<PlayerSnapshot>("player_set_volume", { volume }),
-  setShuffle: (shuffle: boolean) =>
-    invoke<PlayerSnapshot>("player_set_shuffle", { shuffle }),
-  setRepeat: (repeatMode: RepeatMode) =>
-    invoke<PlayerSnapshot>("player_set_repeat", { repeatMode }),
+  setShuffle: (shuffle: boolean) => invoke<PlayerSnapshot>("player_set_shuffle", { shuffle }),
+  setRepeat: (repeatMode: RepeatMode) => invoke<PlayerSnapshot>("player_set_repeat", { repeatMode }),
 };
 
 export const auth = {
@@ -175,35 +161,21 @@ export const profileApi = {
   settings: () => api.get<ProfileSettings>("/api/v1/profile/settings"),
   updateSettings: (patch: ProfileSettingsUpdate) =>
     api.patch<ProfileSettings>("/api/v1/profile/settings", patch),
-  uploadAvatar: async (bytesBase64: string, mediaType: string) => {
-    let envelope: ApiEnvelope;
-    try {
-      envelope = await invoke<ApiEnvelope>("profile_upload_avatar", {
+  uploadAvatar: async (bytesBase64: string, mediaType: string) =>
+    unwrapEnvelope<AccountAvatar>(
+      await invoke<ApiEnvelope>("profile_upload_avatar", {
         bytesBase64,
         mediaType,
-      });
-    } catch (error) {
-      reportInvokeFailure(error);
-    }
-    return unwrapEnvelope<AccountAvatar>(envelope);
-  },
-  deleteAvatar: async () => {
-    let envelope: ApiEnvelope;
-    try {
-      envelope = await invoke<ApiEnvelope>("profile_delete_avatar");
-    } catch (error) {
-      reportInvokeFailure(error);
-    }
-    return unwrapEnvelope<null>(envelope);
-  },
+      }),
+    ),
+  deleteAvatar: async () => unwrapEnvelope<null>(await invoke<ApiEnvelope>("profile_delete_avatar")),
 };
 
 export const notificationApi = {
   settings: () => invoke<NotificationSettings>("notification_settings_get"),
   updateSettings: (settings: NotificationSettings) =>
     invoke<NotificationSettings>("notification_settings_set", { settings }),
-  sendTest: (track?: QueueTrack | null) =>
-    invoke<void>("notification_send_test", { track: track ?? null }),
+  sendTest: (track?: QueueTrack | null) => invoke<void>("notification_send_test", { track: track ?? null }),
 };
 
 export type CatalogDirection = "asc" | "desc";
@@ -211,24 +183,10 @@ export type ArtistSort = "artist" | "created";
 export type ReleaseSort = "mainArtist" | "release" | "originalYear" | "created" | "updated";
 
 export const catalogApi = {
-  artists: (
-    cursor?: string | null,
-    limit = 48,
-    sort?: ArtistSort,
-    direction?: CatalogDirection,
-  ) =>
-    api.get<Page<Artist>>(
-      `/api/v1/artists${query({ limit, cursor, sort, direction })}`,
-    ),
-  releases: (
-    cursor?: string | null,
-    limit = 48,
-    sort?: ReleaseSort,
-    direction?: CatalogDirection,
-  ) =>
-    api.get<Page<Release>>(
-      `/api/v1/releases${query({ limit, cursor, sort, direction })}`,
-    ),
+  artists: (cursor?: string | null, limit = 48, sort?: ArtistSort, direction?: CatalogDirection) =>
+    api.get<Page<Artist>>(`/api/v1/artists${query({ limit, cursor, sort, direction })}`),
+  releases: (cursor?: string | null, limit = 48, sort?: ReleaseSort, direction?: CatalogDirection) =>
+    api.get<Page<Release>>(`/api/v1/releases${query({ limit, cursor, sort, direction })}`),
   tracks: (params: {
     cursor?: string | null;
     limit?: number;
@@ -240,11 +198,15 @@ export const catalogApi = {
     direction?: "asc" | "desc";
   }) => api.get<Page<Track>>(`/api/v1/tracks${query(params)}`),
   artist: (id: string, params: { cursor?: string | null; limit?: number } = {}) =>
-    api.get<ArtistDetail>(`/api/v1/artists/${id}${query(params)}`),
-  release: (id: string) => api.get<ReleaseDetail>(`/api/v1/releases/${id}`),
-  track: (id: string) => api.get<Track & { preferredAsset?: unknown }>(`/api/v1/tracks/${id}`),
-  search: (q: string, cursor?: string | null, type: "all" | "artists" | "releases" | "tracks" = "all", limit = 50) =>
-    api.get<SearchResults>(`/api/v1/search${query({ q, type, cursor, limit })}`),
+    api.get<ArtistDetail>(`/api/v1/artists/${segment(id)}${query(params)}`),
+  release: (id: string) => api.get<ReleaseDetail>(`/api/v1/releases/${segment(id)}`),
+  track: (id: string) => api.get<Track & { preferredAsset?: unknown }>(`/api/v1/tracks/${segment(id)}`),
+  search: (
+    q: string,
+    cursor?: string | null,
+    type: "all" | "artists" | "releases" | "tracks" = "all",
+    limit = 50,
+  ) => api.get<SearchResults>(`/api/v1/search${query({ q, type, cursor, limit })}`),
   randomTracks: (limit = 24) => api.get<Page<Track>>(`/api/v1/tracks/random${query({ limit })}`),
   favoritesTracks: (cursor?: string | null, limit = 100) =>
     api.get<Page<Track>>(`/api/v1/favorites${query({ cursor, limit })}`),
@@ -256,9 +218,7 @@ export const catalogApi = {
     api.get<{ items: RecentTrack[] }>(`/api/v1/history/recent${query({ limit })}`),
   principal: () => api.get<Principal>("/api/v1/auth/principal"),
   listeningStats: (fromMillis: number, toMillis: number, timezone: string, limit = 10) =>
-    api.get<ListeningStats>(
-      `/api/v1/stats/listening${query({ fromMillis, toMillis, timezone, limit })}`,
-    ),
+    api.get<ListeningStats>(`/api/v1/stats/listening${query({ fromMillis, toMillis, timezone, limit })}`),
   genres: () => api.get<{ items?: Array<{ name: string }> }>("/api/v1/genres"),
   capabilities: () => api.get<ServerCapabilities>("/api/v1/capabilities"),
 };
@@ -294,7 +254,7 @@ async function loadLegacyDynamicEvaluation(
   let cursor: string | null | undefined;
   for (let page = 0; page < LEGACY_EVALUATION_MAX_PAGES; page += 1) {
     const detail = await api.get<PlaylistDetail>(
-      `/api/v1/playlists/${id}${query({ limit: LEGACY_EVALUATION_PAGE_SIZE, cursor })}`,
+      `/api/v1/playlists/${segment(id)}${query({ limit: LEGACY_EVALUATION_PAGE_SIZE, cursor })}`,
     );
     items.push(...(detail.evaluated?.items ?? []));
     cursor = detail.evaluated?.nextCursor;
@@ -317,7 +277,7 @@ async function legacyDynamicCount(id: string): Promise<PlaylistCount> {
 
 async function cancelDynamicEvaluation(evaluationId: string): Promise<void> {
   try {
-    await api.delete(`/api/v1/playlist-evaluations/${evaluationId}`);
+    await api.delete(`/api/v1/playlist-evaluations/${segment(evaluationId)}`);
   } catch {
     // The session may already have expired or been cleaned up.
   }
@@ -331,7 +291,7 @@ async function loadAllDynamicEvaluation(
   let cursor = first.nextCursor;
   while (cursor) {
     const page = await api.get<PlaylistEvaluationPage>(
-      `/api/v1/playlist-evaluations/${first.evaluationId}${query({ pageSize, cursor })}`,
+      `/api/v1/playlist-evaluations/${segment(first.evaluationId)}${query({ pageSize, cursor })}`,
     );
     items.push(...page.items);
     cursor = page.nextCursor;
@@ -358,12 +318,14 @@ export const playlistApi = {
   async allOwned(): Promise<Playlist[]> {
     return (await this.all()).filter((playlist) => playlist.owned);
   },
-  detail: (
-    id: string,
-    params: { limit?: number; cursor?: string | null } = {},
-  ) => api.get<PlaylistDetail>(`/api/v1/playlists/${id}${query(params)}`),
-  create: (body: { title: string; description?: string; visibility?: "private" | "public"; kind?: "static" }) =>
-    api.post<Playlist>("/api/v1/playlists", { ...body, kind: body.kind ?? "static" }),
+  detail: (id: string, params: { limit?: number; cursor?: string | null } = {}) =>
+    api.get<PlaylistDetail>(`/api/v1/playlists/${segment(id)}${query(params)}`),
+  create: (body: {
+    title: string;
+    description?: string;
+    visibility?: "private" | "public";
+    kind?: "static";
+  }) => api.post<Playlist>("/api/v1/playlists", { ...body, kind: body.kind ?? "static" }),
   update: (
     id: string,
     body: {
@@ -374,23 +336,22 @@ export const playlistApi = {
       mqlQuery?: string;
       resultPolicy?: { order: string; maxTracks: number } | null;
     },
-  ) => api.put<Playlist>(`/api/v1/playlists/${id}`, body),
+  ) => api.put<Playlist>(`/api/v1/playlists/${segment(id)}`, body),
   remove: (id: string, revision: number) =>
-    api.delete<null>(`/api/v1/playlists/${id}${query({ revision })}`),
+    api.delete<null>(`/api/v1/playlists/${segment(id)}${query({ revision })}`),
   addEntry: (id: string, revision: number, trackId: string, position?: number) =>
-    api.post<{ revision: number; entryId: string }>(`/api/v1/playlists/${id}/entries`, {
+    api.post<{ revision: number; entryId: string }>(`/api/v1/playlists/${segment(id)}/entries`, {
       revision,
       trackId,
       ...(position ? { position } : {}),
     }),
   removeEntry: (id: string, entryId: string, revision: number) =>
     api.delete<{ revision: number }>(
-      `/api/v1/playlists/${id}/entries/${entryId}${query({ revision })}`,
+      `/api/v1/playlists/${segment(id)}/entries/${segment(entryId)}${query({ revision })}`,
     ),
   reorder: (id: string, revision: number, entryIds: string[]) =>
-    api.put<{ revision: number }>(`/api/v1/playlists/${id}/order`, { revision, entryIds }),
-  metadata: (id: string) =>
-    api.get<DynamicPlaylistDefinition>(`/api/v1/playlists/${id}/metadata`),
+    api.put<{ revision: number }>(`/api/v1/playlists/${segment(id)}/order`, { revision, entryIds }),
+  metadata: (id: string) => api.get<DynamicPlaylistDefinition>(`/api/v1/playlists/${segment(id)}/metadata`),
   definitions: (params: {
     view: "mine" | "shared";
     state?: "active" | "inactive" | "all";
@@ -425,32 +386,25 @@ export const playlistApi = {
       resultPolicy: { order: string; maxTracks: number };
     },
     idempotencyKey = newIdempotencyKey(),
-  ) =>
-    api.post<DynamicPlaylistCreated>("/api/v1/playlists/definitions", body, idempotencyKey),
+  ) => api.post<DynamicPlaylistCreated>("/api/v1/playlists/definitions", body, idempotencyKey),
   setActive: (id: string, revision: number, isActive: boolean) =>
-    api.put<DynamicPlaylistRevision>(`/api/v1/playlists/${id}/active`, {
+    api.put<DynamicPlaylistRevision>(`/api/v1/playlists/${segment(id)}/active`, {
       revision,
       isActive,
     }),
   mqlFields: () => api.get<MqlRegistry>("/api/v1/mql/fields"),
-  validateMql: (queryText: string) =>
-    api.post<MqlValidation>("/api/v1/mql/validate", { query: queryText }),
+  validateMql: (queryText: string) => api.post<MqlValidation>("/api/v1/mql/validate", { query: queryText }),
   createEvaluation: (
     id: string,
     body: { revision: number; mode?: "explicit" | "automatic"; pageSize?: number },
     idempotencyKey = newIdempotencyKey(),
-  ) =>
-    api.post<PlaylistEvaluationPage>(
-      `/api/v1/playlists/${id}/evaluations`,
-      body,
-      idempotencyKey,
-    ),
+  ) => api.post<PlaylistEvaluationPage>(`/api/v1/playlists/${segment(id)}/evaluations`, body, idempotencyKey),
   async evaluateAll(id: string, revision: number, pageSize = 100) {
     const first = await this.createEvaluation(id, { revision, mode: "explicit", pageSize });
     try {
       try {
         const snapshot = await api.get<PlaylistSnapshot>(
-          `/api/v1/playlist-evaluations/${first.evaluationId}/snapshot`,
+          `/api/v1/playlist-evaluations/${segment(first.evaluationId)}/snapshot`,
         );
         const items = snapshot.entries.map((entry) => ({
           occurrenceId: entry.occurrenceId,
@@ -486,7 +440,7 @@ export const playlistApi = {
       let session: PlaylistEvaluationPage | null = null;
       try {
         session = await api.post<PlaylistEvaluationPage>(
-          `/api/v1/playlists/${id}/evaluations`,
+          `/api/v1/playlists/${segment(id)}/evaluations`,
           { revision, mode: "explicit", pageSize: 1 },
           newIdempotencyKey(),
         );
@@ -516,21 +470,21 @@ export const playlistApi = {
 };
 
 export async function setFavorite(kind: FeedbackKind, id: string, value: boolean) {
-  const path = `/api/v1/${kind}s/${id}/favorite`;
+  const path = `/api/v1/${segment(kind)}s/${segment(id)}/favorite`;
   return value ? api.put(path, {}) : api.delete(path);
 }
 
 export async function getListenerState(kind: FeedbackKind, id: string) {
-  return api.get<ListenerState>(`/api/v1/${kind}s/${id}/listener-state`);
+  return api.get<ListenerState>(`/api/v1/${segment(kind)}s/${segment(id)}/listener-state`);
 }
 
 export async function setDislike(kind: FeedbackKind, id: string, value: boolean) {
-  const path = `/api/v1/${kind}s/${id}/dislike`;
+  const path = `/api/v1/${segment(kind)}s/${segment(id)}/dislike`;
   return value ? api.put<null>(path) : api.delete<null>(path);
 }
 
 export async function setRating(kind: FeedbackKind, id: string, rating: number | null) {
-  const path = `/api/v1/${kind}s/${id}/rating`;
+  const path = `/api/v1/${segment(kind)}s/${segment(id)}/rating`;
   return rating === null ? api.delete<null>(path) : api.put<null>(path, { rating });
 }
 

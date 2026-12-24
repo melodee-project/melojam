@@ -1,21 +1,20 @@
-import { useMemo, useState } from "react";
-import { Link, useParams } from "react-router-dom";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { ArrowDown, ArrowLeft, ArrowUp, Disc3, LoaderCircle, UsersRound } from "lucide-react";
+import { useMemo, useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import { Artwork } from "../components/Artwork";
+import { FeedbackControls } from "../components/FeedbackControls";
+import { EmptyState, InlineError } from "../components/PageBits";
 import { catalogApi, errorMessage } from "../lib/api";
 import {
   DEFAULT_RELEASE_SORT_DIRECTION,
   DEFAULT_RELEASE_SORT_FIELD,
   embeddedReleaseTrackTitles,
-  sortArtistReleases,
   type ReleaseSortDirection,
   type ReleaseSortField,
+  sortArtistReleases,
 } from "../lib/artistReleases";
 import type { ArtistDetail } from "../lib/types";
-import { Artwork } from "../components/Artwork";
-import { ArtistCard } from "../components/EntityCards";
-import { FeedbackControls } from "../components/FeedbackControls";
-import { EmptyState, InlineError } from "../components/PageBits";
 
 const releaseSortOptions: Array<{
   field: ReleaseSortField;
@@ -46,12 +45,13 @@ async function loadArtistWithReleases(artistId: string): Promise<ArtistDetail> {
 export function ArtistPage() {
   const { artistId } = useParams<{ artistId: string }>();
   const [sortField, setSortField] = useState<ReleaseSortField>(DEFAULT_RELEASE_SORT_FIELD);
-  const [sortDirection, setSortDirection] = useState<ReleaseSortDirection>(
-    DEFAULT_RELEASE_SORT_DIRECTION,
-  );
+  const [sortDirection, setSortDirection] = useState<ReleaseSortDirection>(DEFAULT_RELEASE_SORT_DIRECTION);
   const artist = useQuery({
     queryKey: ["artist", artistId],
-    queryFn: () => loadArtistWithReleases(artistId!),
+    queryFn: () => {
+      if (!artistId) throw new Error("Artist id is missing.");
+      return loadArtistWithReleases(artistId);
+    },
     enabled: Boolean(artistId),
   });
 
@@ -88,8 +88,7 @@ export function ArtistPage() {
     () => sortArtistReleases(releases, sortField, sortDirection, trackTitlesByRelease),
     [releases, sortField, sortDirection, trackTitlesByRelease],
   );
-  const loadingTrackTitles =
-    wantsTrackTitles && releaseDetails.some((detail) => detail.isLoading);
+  const loadingTrackTitles = wantsTrackTitles && releaseDetails.some((detail) => detail.isLoading);
 
   function changeReleaseSort(field: ReleaseSortField) {
     if (field === sortField) {
@@ -101,13 +100,22 @@ export function ArtistPage() {
   }
 
   if (artist.isLoading) {
-    return <div className="page detail-loading"><LoaderCircle size={22} className="spin" /> Finding the artist…</div>;
+    return (
+      <div className="page detail-loading">
+        <LoaderCircle size={22} className="spin" /> Finding the artist…
+      </div>
+    );
   }
   if (artist.isError || !artist.data) {
     return (
       <div className="page">
-        <Link to="/library/artists" className="back-link"><ArrowLeft size={16} /> Back to artists</Link>
-        <InlineError message={artist.isError ? errorMessage(artist.error) : "This artist could not be found."} onRetry={() => void artist.refetch()} />
+        <Link to="/library/artists" className="back-link">
+          <ArrowLeft size={16} /> Back to artists
+        </Link>
+        <InlineError
+          message={artist.isError ? errorMessage(artist.error) : "This artist could not be found."}
+          onRetry={() => void artist.refetch()}
+        />
       </div>
     );
   }
@@ -116,25 +124,42 @@ export function ArtistPage() {
 
   return (
     <div className="page artist-page">
-      <Link to="/library/artists" className="back-link"><ArrowLeft size={16} /> Artists</Link>
+      <Link to="/library/artists" className="back-link">
+        <ArrowLeft size={16} /> Artists
+      </Link>
 
       <header className="artist-hero">
         <div className="artist-hero__wash" aria-hidden="true">
           <Artwork kind="artist" id={data.id} size={256} className="artist-hero__wash-art" />
         </div>
         <div className="artist-hero__portrait">
-          <Artwork kind="artist" id={data.id} size={640} className="artist-hero__art" priority alt={`Portrait of ${data.name}`} />
+          <Artwork
+            kind="artist"
+            id={data.id}
+            size={640}
+            className="artist-hero__art"
+            priority
+            alt={`Portrait of ${data.name}`}
+          />
         </div>
         <div className="artist-hero__copy">
           <span className="eyebrow">Artist · {data.kind}</span>
           <h1>{data.name}</h1>
           <div className="artist-hero__meta">
-            <span><Disc3 size={15} /> {data.releaseCount} {data.releaseCount === 1 ? "release" : "releases"}</span>
-            <span><span className="dot-separator">·</span> {data.trackCreditCount} credits</span>
+            <span>
+              <Disc3 size={15} /> {data.releaseCount} {data.releaseCount === 1 ? "release" : "releases"}
+            </span>
+            <span>
+              <span className="dot-separator">·</span> {data.trackCreditCount} credits
+            </span>
           </div>
           {data.aliases.length > 0 ? (
             <div className="alias-row">
-              {data.aliases.slice(0, 5).map((alias) => <span className="soft-badge" key={`${alias.name}-${alias.scope}`}>{alias.name}</span>)}
+              {data.aliases.slice(0, 5).map((alias) => (
+                <span className="soft-badge" key={`${alias.name}-${alias.scope}`}>
+                  {alias.name}
+                </span>
+              ))}
             </div>
           ) : null}
           <FeedbackControls
@@ -156,7 +181,7 @@ export function ArtistPage() {
           </div>
           <div className="section-actions">
             {releases.length > 0 ? (
-              <div className="sort-control" role="group" aria-label="Sort releases">
+              <fieldset className="sort-control" aria-label="Sort releases">
                 {releaseSortOptions.map((option) => {
                   const active = sortField === option.field;
                   return (
@@ -182,13 +207,19 @@ export function ArtistPage() {
                     </button>
                   );
                 })}
-              </div>
+              </fieldset>
             ) : null}
-            <Link to={`/search`} className="section-link">Find more <UsersRound size={15} /></Link>
+            <Link to={`/search`} className="section-link">
+              Find more <UsersRound size={15} />
+            </Link>
           </div>
         </div>
         {releases.length === 0 ? (
-          <EmptyState icon={<Disc3 size={26} />} title="No releases here yet" message="This artist does not have any releases on your server yet." />
+          <EmptyState
+            icon={<Disc3 size={26} />}
+            title="No releases here yet"
+            message="This artist does not have any releases on your server yet."
+          />
         ) : (
           <div className="entity-grid">
             {sortedReleases.map((release) => (
@@ -202,7 +233,9 @@ export function ArtistPage() {
                   <Artwork kind="release" id={release.id} size={384} className="release-tile__art" />
                 </div>
                 <strong className="release-tile__name">{release.title}</strong>
-                <span className="release-tile__sub">{release.originalYear} · {release.kind}</span>
+                <span className="release-tile__sub">
+                  {release.originalYear} · {release.kind}
+                </span>
               </Link>
             ))}
           </div>

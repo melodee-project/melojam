@@ -1,14 +1,13 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Artwork } from "./Artwork";
 import { clearMediaMemoryCache } from "../lib/mediaCache";
+import { Artwork } from "./Artwork";
 
 const { artworkDataUrl } = vi.hoisted(() => ({ artworkDataUrl: vi.fn() }));
 vi.mock("../lib/api", () => ({ media: { artworkDataUrl } }));
 
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
-  true;
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 describe("Artwork", () => {
   let container: HTMLDivElement;
@@ -42,9 +41,7 @@ describe("Artwork", () => {
       root.render(<Artwork kind="track" id="old" priority />);
       await Promise.resolve();
     });
-    expect(container.querySelector("img")?.getAttribute("src")).toBe(
-      "data:image/jpeg;base64,old",
-    );
+    expect(container.querySelector("img")?.getAttribute("src")).toBe("data:image/jpeg;base64,old");
 
     await act(async () => {
       root.render(<Artwork kind="track" id="new" priority />);
@@ -55,8 +52,6 @@ describe("Artwork", () => {
       resolveNext("data:image/jpeg;base64,new");
       await Promise.resolve();
     });
-    expect(container.querySelector("img")?.getAttribute("src")).toBe(
-      "data:image/jpeg;base64,new",
-    );
+    expect(container.querySelector("img")?.getAttribute("src")).toBe("data:image/jpeg;base64,new");
   });
 });

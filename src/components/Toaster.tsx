@@ -10,7 +10,7 @@ export function Toaster() {
   if (toasts.length === 0) return null;
 
   return (
-    <div className="toaster" role="region" aria-label="Notifications">
+    <section className="toaster" aria-label="Notifications">
       {toasts.map((toast) => {
         const Icon = toast.tone === "success" ? CheckCircle2 : toast.tone === "error" ? XCircle : Info;
         return (
@@ -43,6 +43,6 @@ export function Toaster() {
           </div>
         );
       })}
-    </div>
+    </section>
   );
 }

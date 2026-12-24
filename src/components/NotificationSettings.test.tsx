@@ -96,11 +96,7 @@ describe("NotificationSettings", () => {
       testButton.click();
     });
     expect(sendTestMock).toHaveBeenCalledWith(null);
-    expect(notifyMock).toHaveBeenCalledWith(
-      "Test notification sent",
-      expect.any(String),
-      "success",
-    );
+    expect(notifyMock).toHaveBeenCalledWith("Test notification sent", expect.any(String), "success");
   });
 
   it("surfaces save failures", async () => {
@@ -113,10 +109,6 @@ describe("NotificationSettings", () => {
       toggle.click();
     });
     expect(container.textContent).toContain("save failed");
-    expect(notifyMock).toHaveBeenCalledWith(
-      "Could not save notification settings",
-      "save failed",
-      "error",
-    );
+    expect(notifyMock).toHaveBeenCalledWith("Could not save notification settings", "save failed", "error");
   });
 });

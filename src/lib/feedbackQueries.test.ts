@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
 import type { QueryClient } from "@tanstack/react-query";
+import { describe, expect, it, vi } from "vitest";
 import { invalidateFeedbackQueries } from "./feedbackQueries";
 
 describe("invalidateFeedbackQueries", () => {
@@ -7,9 +7,7 @@ describe("invalidateFeedbackQueries", () => {
     const invalidateQueries = vi.fn();
     const client = { invalidateQueries } as unknown as QueryClient;
     invalidateFeedbackQueries(client, "release", "release-1");
-    const keys = invalidateQueries.mock.calls.map(
-      ([options]) => (options as { queryKey: unknown }).queryKey,
-    );
+    const keys = invalidateQueries.mock.calls.map(([options]) => (options as { queryKey: unknown }).queryKey);
     expect(keys).toContainEqual(["listener-state", "release", "release-1"]);
     expect(keys).toContainEqual(["favorites"]);
     expect(keys).toContainEqual(["home"]);

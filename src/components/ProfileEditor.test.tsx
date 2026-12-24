@@ -1,16 +1,17 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { settingsMock, updateSettingsMock, uploadAvatarMock, deleteAvatarMock, notifyMock } =
-  vi.hoisted(() => ({
+const { settingsMock, updateSettingsMock, uploadAvatarMock, deleteAvatarMock, notifyMock } = vi.hoisted(
+  () => ({
     settingsMock: vi.fn(),
     updateSettingsMock: vi.fn(),
     uploadAvatarMock: vi.fn(),
     deleteAvatarMock: vi.fn(),
     notifyMock: vi.fn(),
-  }));
+  }),
+);
 
 vi.mock("../lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../lib/api")>();
@@ -32,12 +33,11 @@ vi.mock("../lib/clipboard", () => ({
   copyText: vi.fn(async () => true),
 }));
 
-import { ProfileEditor } from "./ProfileEditor";
 import { ApiError } from "../lib/api";
 import type { SessionInfo } from "../lib/types";
+import { ProfileEditor } from "./ProfileEditor";
 
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
-  true;
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const session: SessionInfo = {
   serverUrl: "https://melodee.test",
@@ -117,9 +117,7 @@ describe("ProfileEditor", () => {
     expect(container.querySelector('input[type="url"]')).not.toBeNull();
     expect(container.textContent).toContain("Save profile");
     expect(container.textContent).toContain("Upload avatar");
-    expect(container.textContent).toContain(
-      "https://melodee.test/user/0123456789abcdef0123456789abcdef",
-    );
+    expect(container.textContent).toContain("https://melodee.test/user/0123456789abcdef0123456789abcdef");
   });
 
   it("shows the avatar size limit advertised by the server", async () => {

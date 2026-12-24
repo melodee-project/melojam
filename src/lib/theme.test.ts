@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  DEFAULT_APPEARANCE,
   applyAppearance,
+  DEFAULT_APPEARANCE,
   loadAppearance,
   persistAppearance,
   resolveMode,

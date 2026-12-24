@@ -109,10 +109,7 @@ export function validateProfileDraft(draft: ProfileDraft): string | null {
   return null;
 }
 
-export function buildProfileUpdate(
-  settings: ProfileSettings,
-  draft: ProfileDraft,
-): ProfileSettingsUpdate {
+export function buildProfileUpdate(settings: ProfileSettings, draft: ProfileDraft): ProfileSettingsUpdate {
   const update: ProfileSettingsUpdate = {};
   const displayName = draft.displayName.trim();
   if (displayName !== settings.displayName) {

@@ -101,17 +101,55 @@ Run the local gates from the repository root before pushing:
 python3 scripts/do-prechecks.py          # everything
 python3 scripts/do-prechecks.py --fast   # skip frontend tests, web build and Rust tests
 python3 scripts/do-prechecks.py --list   # show the gate sequence
-python3 scripts/do-prechecks.py --audit  # also run pnpm audit (network)
+python3 scripts/do-prechecks.py --audit  # also run pnpm and cargo audit (network)
 ```
 
 The script requires Python 3.9+, Git, Node 24+, pnpm 12+ and Rust 1.92+. It
 checks that `node_modules` is installed, then runs whitespace and repository
-hygiene checks, the frontend type-check, Vitest suite and web production build,
-and Rust formatting, clippy and tests. Checks stop at the first failure; Rust
-formatting and whitespace are checked, not fixed.
+hygiene checks, the frontend type-check, Biome lint, Vitest suite and web
+production build, and Rust formatting, clippy and tests. Checks stop at the
+first failure; formatting is checked, not fixed. The opt-in audit additionally runs
+`pnpm audit --audit-level low` and `cargo audit --file src-tauri/Cargo.lock`;
+`cargo-audit` must be installed separately and is never silently skipped.
+
+## Frontend lint policy
+
+`pnpm lint` runs Biome 2.6.12 over the TypeScript and project configuration
+files. The formatter uses two spaces and a line width of 110; width 100
+changed substantially more of the existing tree in the baseline measurement.
+The checked-in `biome.json` limits the formatter/linter to the files listed
+there and keeps CSS, HTML and generated output out of scope.
+
+The following exceptions are deliberate and narrowly scoped:
+
+- `a11y/useSemanticElements` and `a11y/useFocusableInteractive` are off for
+  `src/components/TrackTable.tsx`. It is a custom ARIA table whose rows are not
+  interactive; the focusable controls are the buttons inside the rows.
+  Converting it to a native table is a follow-up accessibility task.
+- `a11y/noStaticElementInteractions` is off for `PlaylistPage.tsx`,
+  `PlaylistsPage.tsx`, `DynamicPlaylistPage.tsx`, `PlaylistPicker.tsx` and
+  `SmartPlaylistModal.tsx`. The flagged handlers are pointer-only backdrop
+  dismissal and HTML5 drag/drop; keyboard close and reorder controls remain.
+- `a11y/noAutofocus` is off for `PlaylistPage.tsx`, `PlaylistsPage.tsx` and
+  `SmartPlaylistModal.tsx`. Focus intentionally moves into the first field of a
+  user-opened modal.
+
+These are documented exceptions, not inline suppressions. Do not add
+`biome-ignore` comments; adjust the policy here and in `biome.json` if a
+pattern genuinely changes.
+
+## Development and production CSP
+
+The packaged app uses `app.security.csp`, which allows only the app origin,
+Tauri IPC and the bundled data/blob resources. `app.security.devCsp` adds the
+Vite dev server and HMR origins (`http://localhost:1420` and
+`ws://localhost:1420`) for development only. Remote development through
+`TAURI_DEV_HOST` is not covered by that CSP and is outside the current scope;
+do not add its origins to the production policy.
 
 ## API notes discovered during implementation
 
+- The IPC API proxy returns every HTTP status, including `401`, as an `ApiResponse` envelope. The webview dispatches `melojam:session-expired` only from `unwrapEnvelope` when that envelope is a 401; no message text is matched. Account and capability reads use the typed `ApiError` internally, and session restore treats only `Unauthorized` as a dead credential. The player's non-IPC track-detail request maps a 401 to the existing sign-in message.
 - Device-grant credentials can read `/api/v1/auth/principal` but are refused by `/api/v1/profile`, `/api/v1/auth/preferences` and other interactive-only routes. The app therefore uses `/auth/principal` for display name and avatar revision and the native listener endpoints for everything else.
 - The artwork and `GET /api/v1/profile/avatar` endpoints accept the device credential. Playlist artwork is owner-authorized when the playlist is private.
 - Contract 1.15 added self-service profile settings (`GET/PATCH /api/v1/profile/settings`) and avatar upload/removal (`POST/DELETE /api/v1/profile/avatar`). Contract 1.16 marks the settings surface as interactive-only and requires recent interactive authentication (five minutes) for mutations; 1.17 keeps that restriction. The server's API tests explicitly return `403` for automation/device credentials on both `GET` and `PATCH /api/v1/profile/settings`. MeloJam implements the editor, validation, raw avatar upload and cache refresh commands against this contract, and Settings shows a read-only explanation plus the Melodee account link when the server refuses the device credential. Live editing requires a server change allowing account-scoped device credentials (or a new step-up flow).
@@ -127,6 +165,17 @@ formatting and whitespace are checked, not fixed.
 - The action menu asks the owning catalog row to drop `content-visibility` while it is open (via a transient `data-menu-open` attribute). Without that, the absolutely positioned popover is painted behind neighbouring rows and heroes. The popover also flips above the trigger when there is less than 340 CSS pixels below it.
 - Device credentials are valid for 30 days and are not refreshable. The app does not call `/auth/refresh`.
 - Streaming a track updates Melodee's now-playing presence. Prefetching the next track can therefore make it appear ahead of time on server-side presence surfaces; the player uses its own queue state as the source of truth.
+
+## Playback and report queue notes
+
+- Play reports are retried with exponential backoff (one minute doubling to a
+  six-hour cap) and kept for seven days. Rows older than that are pruned across
+  all accounts. Retries are triggered when another report is queued; there is
+  no timed idle retry.
+- The audio worker treats a five-second stall in a non-empty, non-paused
+  output as device loss, reopens the default output, seeks to the last
+  position and retries a bounded number of times. Rodio has no device-change
+  notification; a device that keeps delivering silence is not detected.
 
 ## Desktop notifications
 

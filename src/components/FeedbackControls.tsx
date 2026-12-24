@@ -1,13 +1,7 @@
-import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Heart, LoaderCircle, RefreshCw, ThumbsDown } from "lucide-react";
-import {
-  errorMessage,
-  getListenerState,
-  setDislike,
-  setFavorite,
-  setRating,
-} from "../lib/api";
+import { useEffect, useState } from "react";
+import { errorMessage, getListenerState, setDislike, setFavorite, setRating } from "../lib/api";
 import { invalidateFeedbackQueries } from "../lib/feedbackQueries";
 import { notify } from "../lib/toast";
 import type { FeedbackKind, ListenerState } from "../lib/types";
@@ -121,9 +115,7 @@ export function FeedbackControls({
       await setRating(kind, id, next);
       notify(
         next === null ? "Rating cleared" : "Rating saved",
-        next === null
-          ? `The rating for ${name} was removed.`
-          : `${name} was rated ${next} out of 5.`,
+        next === null ? `The rating for ${name} was removed.` : `${name} was rated ${next} out of 5.`,
         "success",
       );
       invalidateFeedbackQueries(queryClient, kind, id);
@@ -137,7 +129,10 @@ export function FeedbackControls({
 
   if (loading) {
     return (
-      <div className={`feedback-controls feedback-controls--${variant} ${className} feedback-controls--loading`} role="status">
+      <div
+        className={`feedback-controls feedback-controls--${variant} ${className} feedback-controls--loading`}
+        role="status"
+      >
         <LoaderCircle size={15} className="spin" /> Loading your feedback…
       </div>
     );
@@ -155,11 +150,8 @@ export function FeedbackControls({
   }
 
   return (
-    <div
-      className={`feedback-controls feedback-controls--${variant} ${className}`}
-      aria-busy={busy !== null}
-    >
-      <div className="feedback-controls__toggles" role="group" aria-label={`Like or dislike ${name}`}>
+    <div className={`feedback-controls feedback-controls--${variant} ${className}`} aria-busy={busy !== null}>
+      <fieldset className="feedback-controls__toggles" aria-label={`Like or dislike ${name}`}>
         <button
           type="button"
           className={`feedback-toggle ${favorite ? "is-active" : ""}`}
@@ -192,7 +184,7 @@ export function FeedbackControls({
           )}
           {disliked ? "Disliked" : "Dislike"}
         </button>
-      </div>
+      </fieldset>
       {allowRating ? (
         <div className="feedback-controls__rating">
           {variant === "pill" ? <span className="feedback-controls__label">Your rating</span> : null}

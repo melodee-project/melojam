@@ -66,8 +66,8 @@ The current package version is **2026.12.2**; changes are recorded in [CHANGELOG
 - Queue entries are occurrences, so duplicate tracks are allowed. Shuffle and repeat support off, all and one.
 - Space toggles playback when focus is not in a form control.
 - Automatic next-track transitions use a prefetched next track. This is not advertised as sample-accurate gapless playback.
-- Playback failures (unavailable media, no audio device, network loss) surface as visible, recoverable errors instead of a silent dead player.
-- Completed and skipped listening events go through a durable, account-scoped outbox to `POST /api/v1/plays`; Melodee's qualification policy decides what enters history.
+- Playback failures (unavailable media, no audio device, network loss) surface as visible, recoverable errors instead of a silent dead player. If the default output device disappears, the player reopens it and resumes from the last position when possible.
+- Completed and skipped listening events go through a durable, account-scoped outbox to `POST /api/v1/plays`, retried with exponential backoff and kept for seven days; retries are triggered when further reports are queued. Melodee's qualification policy decides what enters history.
 - Rate, like or dislike the current track from the expanded Now Playing view. Track rows expose the same controls in their actions menu, wherever the row appears.
 
 ### Media keys and desktop controls
@@ -124,7 +124,7 @@ The current package version is **2026.12.2**; changes are recorded in [CHANGELOG
 | macOS | Tauri target and CI checks configured; runtime not live-validated |
 | Windows | Tauri target and CI checks configured; runtime not live-validated |
 
-The [CI workflow](.github/workflows/ci.yml) runs type-checking, frontend tests, the web build, Rust formatting, clippy and Rust tests on Ubuntu, Windows and macOS. Pushing a `v*` tag runs [the release workflow](.github/workflows/release.yml), which builds Linux (deb/rpm/AppImage), Windows (NSIS installer) and universal macOS (DMG) bundles and attaches them with `SHA256SUMS.txt` to the GitHub release created from that tag.
+The [CI workflow](.github/workflows/ci.yml) runs type-checking, Biome lint, frontend tests, the web build, Rust formatting, clippy and Rust tests on Ubuntu, Windows and macOS. Pushing a `v*` tag runs [the release workflow](.github/workflows/release.yml), which verifies the tag against the manifest and changelog, runs the pre-push gates, builds Linux (deb/rpm/AppImage), Windows (NSIS installer) and universal macOS (DMG) bundles, records build-provenance attestations, and attaches the bundles with `SHA256SUMS.txt` to the GitHub release created from that tag. The bundles remain unsigned.
 
 **Not yet implemented or not yet qualified**
 
@@ -171,7 +171,7 @@ The [CI workflow](.github/workflows/ci.yml) runs type-checking, frontend tests, 
 
 ## Quick start
 
-MeloJam is built from source; this repository does not publish packaged installers or releases yet.
+Prebuilt bundles for Linux, Windows and macOS are attached to [GitHub releases](https://github.com/melodee-project/melojam/releases). To build from source:
 
 ```sh
 pnpm install
@@ -192,7 +192,7 @@ On first launch:
 pnpm tauri build
 ```
 
-Tauri runs `pnpm build` before bundling; run `pnpm build` alone when you only want to check or produce the web bundle. The desktop build produces platform bundles under `src-tauri/target/release/bundle/`. Building installers requires the normal platform toolchains. Code signing and notarization are not configured in this repository; signed distribution requires your own certificates.
+Tauri runs `pnpm build` before bundling; run `pnpm build` alone when you only want to check or produce the web bundle. The desktop build produces platform bundles under `src-tauri/target/release/bundle/`. Building installers requires the normal platform toolchains. Bundles remain unsigned: code signing and notarization are not configured in this repository, and signed distribution requires your own certificates. The release workflow's build-provenance attestations record how an artifact was built; they are not code signing.
 
 ### Local data and caches
 
@@ -294,6 +294,7 @@ Local Melodee setup, the disposable test listener, the custom development CA, th
 | --- | --- |
 | `pnpm dev` | Vite dev server on port 1420 |
 | `pnpm typecheck` | TypeScript checking |
+| `pnpm lint` | Frontend lint and formatting check with Biome |
 | `pnpm build` | Type-check and build the web bundle |
 | `pnpm tauri dev` | Run the desktop app against Vite |
 | `pnpm tauri build` | Build release bundles |
@@ -307,14 +308,14 @@ Run all local pre-push gates with:
 python3 scripts/do-prechecks.py          # everything
 python3 scripts/do-prechecks.py --fast   # skip tests and the web build
 python3 scripts/do-prechecks.py --list   # show the gate sequence
-python3 scripts/do-prechecks.py --audit  # include pnpm audit (network)
+python3 scripts/do-prechecks.py --audit  # include pnpm and cargo audit (network)
 ```
 
-The gates run whitespace and repository hygiene checks, then the same frontend type-check, tests and build plus Rust formatting, clippy and tests as CI. Formatting is checked, not fixed.
+The gates run whitespace and repository hygiene checks, then the same frontend type-check, lint, tests and build plus Rust formatting, clippy and tests as CI. Formatting is checked, not fixed.
 
-The [CI workflow](.github/workflows/ci.yml) runs type-checking, frontend tests, the web build, Rust formatting, clippy and Rust tests on Ubuntu, Windows and macOS. It does not build packaged installers or sign artifacts.
+The [CI workflow](.github/workflows/ci.yml) runs type-checking, Biome lint, frontend tests, the web build, Rust formatting, clippy and Rust tests on Ubuntu, Windows and macOS. It does not build packaged installers or sign artifacts. The release workflow runs the same pre-push gates before bundling and records build provenance; the bundles remain unsigned.
 
-Rust tests cover server-origin/TLS and API-path validation, API version gates, capability-driven avatar limits and avatar upload validation, notification policy/payload/settings/occurrence deduplication and Linux artwork hints, media-session snapshot/command mapping, queue scheduling, repeat/shuffle rules, shuffled starts, the history cap, account-scoped SQLite queues, outbox retry limits, aspect-ratio-preserving artwork resizing and the embedded tray icon asset. Frontend Vitest tests cover formatting, the media cache, theme parsing, API helpers, media-key mapping, profile update validation and PATCH payloads, server-advertised avatar limits, avatar API commands, notification settings/API wiring and the notification settings UI, the profile editor form and device-credential refusal state, dynamic count formatting, MQL diagnostics, evaluation snapshot enrichment and legacy evaluation fallback. The live WebDriver checks and measured 500-track results are in [docs/VALIDATION.md](docs/VALIDATION.md).
+Rust tests cover server-origin/TLS and API-path validation, API version gates, typed session errors, capability-driven avatar limits and avatar upload validation, notification policy/payload/settings/occurrence deduplication and Linux artwork hints, media-session snapshot/command mapping, queue scheduling and command state, repeat/shuffle rules, shuffled starts, the history cap, account-scoped SQLite queues, outbox backoff/retention and account attribution, audio stall detection, digest-only cache names, bounded image downloads and decoding, artwork pruning gates, the production CSP configuration, aspect-ratio-preserving artwork resizing and the embedded tray icon asset. Frontend Vitest tests cover formatting, the media cache, theme parsing, API helpers and path encoding, session-expiry events, media-key mapping, profile update validation and PATCH payloads, server-advertised avatar limits, avatar API commands, notification settings/API wiring and the notification settings UI, the profile editor form and device-credential refusal state, dynamic count formatting, MQL diagnostics, evaluation snapshot enrichment and legacy evaluation fallback. The live WebDriver checks and measured 500-track results are in [docs/VALIDATION.md](docs/VALIDATION.md).
 
 ## Documentation
 

@@ -1,29 +1,29 @@
-import { useCallback, useEffect, useState } from "react";
-import { Navigate, Route, Routes } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { auth, catalogApi, errorMessage } from "./lib/api";
+import { useCallback, useEffect, useState } from "react";
+import { Route, Routes } from "react-router-dom";
+import { ErrorBoundary } from "./components/ErrorBoundary";
+import { PlayerBar } from "./components/PlayerBar";
+import { PlaylistPicker } from "./components/PlaylistPicker";
+import { Sidebar } from "./components/Sidebar";
+import { Toaster } from "./components/Toaster";
 import { useAccountStore } from "./lib/account";
+import { auth, catalogApi, errorMessage, SESSION_EXPIRED_EVENT } from "./lib/api";
 import { resetPlayerStore, startPlayerSync } from "./lib/playerStore";
 import { applyAppearance, useAppearanceStore } from "./lib/theme";
 import { notify } from "./lib/toast";
 import type { SessionInfo } from "./lib/types";
-import { Sidebar } from "./components/Sidebar";
-import { PlayerBar } from "./components/PlayerBar";
-import { ErrorBoundary } from "./components/ErrorBoundary";
-import { PlaylistPicker } from "./components/PlaylistPicker";
-import { Toaster } from "./components/Toaster";
-import { ConnectPage } from "./pages/ConnectPage";
-import { HomePage } from "./pages/HomePage";
-import { SearchPage } from "./pages/SearchPage";
-import { LibraryPage } from "./pages/LibraryPage";
 import { ArtistPage } from "./pages/ArtistPage";
-import { ReleasePage } from "./pages/ReleasePage";
-import { PlaylistsPage } from "./pages/PlaylistsPage";
-import { PlaylistPage } from "./pages/PlaylistPage";
+import { ConnectPage } from "./pages/ConnectPage";
 import { FavoritesPage } from "./pages/FavoritesPage";
-import { HistoryPage } from "./pages/HistoryPage";
-import { SettingsPage } from "./pages/SettingsPage";
 import { FullPageNotice } from "./pages/FullPageNotice";
+import { HistoryPage } from "./pages/HistoryPage";
+import { HomePage } from "./pages/HomePage";
+import { LibraryPage } from "./pages/LibraryPage";
+import { PlaylistPage } from "./pages/PlaylistPage";
+import { PlaylistsPage } from "./pages/PlaylistsPage";
+import { ReleasePage } from "./pages/ReleasePage";
+import { SearchPage } from "./pages/SearchPage";
+import { SettingsPage } from "./pages/SettingsPage";
 
 export function App() {
   const [session, setSession] = useState<SessionInfo | null>(null);
@@ -62,12 +62,15 @@ export function App() {
     return () => media.removeEventListener("change", onChange);
   }, [appearance]);
 
-  const handleConnected = useCallback((next: SessionInfo) => {
-    useAccountStore.getState().setAccount(next.account);
-    queryClient.clear();
-    resetPlayerStore();
-    setSession(next);
-  }, [queryClient]);
+  const handleConnected = useCallback(
+    (next: SessionInfo) => {
+      useAccountStore.getState().setAccount(next.account);
+      queryClient.clear();
+      resetPlayerStore();
+      setSession(next);
+    },
+    [queryClient],
+  );
 
   const handleSignOut = useCallback(async () => {
     try {
@@ -82,11 +85,15 @@ export function App() {
 
   useEffect(() => {
     const onExpired = () => {
-      notify("Your Melodee session expired", "Sign in again to keep listening. Your queue has been paused.", "error");
+      notify(
+        "Your Melodee session expired",
+        "Sign in again to keep listening. Your queue has been paused.",
+        "error",
+      );
       void handleSignOut();
     };
-    window.addEventListener("melojam:session-expired", onExpired);
-    return () => window.removeEventListener("melojam:session-expired", onExpired);
+    window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
   }, [handleSignOut]);
 
   if (booting) return <Splash />;
@@ -139,7 +146,9 @@ function MainApp({ session, onSignOut }: { session: SessionInfo; onSignOut: () =
   }, [principal.data]);
 
   const displayName = principal.data?.displayName ?? session.account.displayName;
-  const avatarRevision = principal.data ? (principal.data.avatarRevision ?? null) : session.account.avatarRevision;
+  const avatarRevision = principal.data
+    ? (principal.data.avatarRevision ?? null)
+    : session.account.avatarRevision;
 
   return (
     <>
@@ -152,7 +161,10 @@ function MainApp({ session, onSignOut }: { session: SessionInfo; onSignOut: () =
         />
         <main className="main" id="main-content">
           <Routes>
-            <Route path="/" element={<HomePage displayName={displayName} avatarRevision={avatarRevision} />} />
+            <Route
+              path="/"
+              element={<HomePage displayName={displayName} avatarRevision={avatarRevision} />}
+            />
             <Route path="/search" element={<SearchPage />} />
             <Route path="/library" element={<LibraryPage />} />
             <Route path="/library/:tab" element={<LibraryPage />} />
@@ -163,7 +175,15 @@ function MainApp({ session, onSignOut }: { session: SessionInfo; onSignOut: () =
             <Route path="/favorites" element={<FavoritesPage />} />
             <Route path="/history" element={<HistoryPage />} />
             <Route path="/settings" element={<SettingsPage session={session} onSignOut={onSignOut} />} />
-            <Route path="*" element={<FullPageNotice title="This page does not exist" message="The link may be old, or the page may have moved." />} />
+            <Route
+              path="*"
+              element={
+                <FullPageNotice
+                  title="This page does not exist"
+                  message="The link may be old, or the page may have moved."
+                />
+              }
+            />
           </Routes>
         </main>
         <PlayerBar />

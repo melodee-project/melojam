@@ -10,6 +10,26 @@ versions were not tagged or published.
 
 ## [Unreleased]
 
+### Added
+- Added Dependabot version updates for Cargo, npm/pnpm and GitHub Actions, and a scheduled dependency-audit workflow that runs `pnpm audit` and `cargo audit`; the opt-in local audit gate now runs both audits as well.
+
+### Changed
+- Grouped controls in Settings, playlist tools, ratings, feedback and notifications now use native grouping elements, and icon-only status indicators expose accessible roles.
+- Artwork cache pruning now runs after every 64 cached images and at most once every ten minutes, instead of scanning the cache after every cached image.
+- Release builds now verify the tag against the manifest version and changelog, run the full pre-push gates before bundling, pin GitHub Actions to commit SHAs except the Rust toolchain, and record build-provenance attestations for the unsigned bundles.
+
+### Fixed
+- Session restore now treats only an actual HTTP 401 as an expired sign-in; a server error whose message merely contains "401" no longer deletes the stored credential, and the frontend signs out from the response status instead of matching message text.
+- Play reports queued while offline are retried with exponential backoff and kept for seven days instead of being discarded after twenty failed attempts.
+- Listening events queued while signing out are attributed to the account that played them even if its session has already ended.
+- Moving a queue entry by more than one position now shifts the intervening entries instead of swapping just the two rows.
+- Playback reopens the default audio output when the device disappears and resumes from the last position; if no output is available it reports a recoverable error and retries when the user presses play.
+
+### Security
+- Cached audio file names are now derived from a SHA-256 digest of the track and asset rather than including the server-supplied track id.
+- Artwork and avatar responses are size-checked while streaming and decoded under explicit dimension and allocation limits, so oversized or hostile images are rejected before being fully buffered or decoded.
+- The production Content Security Policy no longer permits connections to the local Vite development server; those origins are limited to development builds through `devCsp`.
+
 ## [2026.12.2] - 2026-12-23
 
 ### Added

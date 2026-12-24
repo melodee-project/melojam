@@ -1,5 +1,5 @@
-import { Component, type ErrorInfo, type ReactNode } from "react";
 import { Home, RefreshCw, TriangleAlert } from "lucide-react";
+import { Component, type ErrorInfo, type ReactNode } from "react";
 
 type Props = {
   children: ReactNode;
@@ -43,9 +43,7 @@ export class ErrorBoundary extends Component<Props, State> {
             <TriangleAlert size={30} />
           </div>
           <h1>The room lost its light.</h1>
-          <p>
-            A part of the interface stopped unexpectedly. Your music and account are safe on the server.
-          </p>
+          <p>A part of the interface stopped unexpectedly. Your music and account are safe on the server.</p>
           <pre className="error-boundary__message">{message}</pre>
           <div className="error-boundary__actions">
             <button type="button" className="button button--primary" onClick={this.goHome}>

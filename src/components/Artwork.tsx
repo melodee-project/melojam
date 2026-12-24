@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
 import { Disc3, Music2, UserRound } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { media } from "../lib/api";
 import { getCachedMedia, loadCachedMedia } from "../lib/mediaCache";
 
@@ -91,7 +91,7 @@ export function Artwork({
   // Read the cache during render so switching back to a cached owner does not
   // wait for the effect (and still never shows another owner's image).
   const cached = key ? getCachedMedia(key) : undefined;
-  const src = key ? (image?.key === key ? image.src : cached ?? null) : null;
+  const src = key ? (image?.key === key ? image.src : (cached ?? null)) : null;
   const failed = key !== null && failedKey === key;
   const FallbackIcon = kind === "artist" ? UserRound : kind === "playlist" ? Disc3 : Music2;
 
@@ -104,12 +104,7 @@ export function Artwork({
       role="img"
     >
       {src && !failed ? (
-        <img
-          src={src}
-          alt={alt ?? label ?? ""}
-          draggable={false}
-          onError={() => setFailedKey(key)}
-        />
+        <img src={src} alt={alt ?? label ?? ""} draggable={false} onError={() => setFailedKey(key)} />
       ) : (
         <span className="artwork__placeholder" aria-hidden="true">
           <FallbackIcon size={28} strokeWidth={1.4} />
