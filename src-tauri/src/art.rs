@@ -199,12 +199,35 @@ async fn process_image(
         .map_err(|error| format!("Image processing task failed: {error}"))?
 }
 
+fn decode_with_limits(
+    bytes: &[u8],
+    limits: image::Limits,
+) -> Result<image::DynamicImage, image::ImageError> {
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format()?;
+    reader.limits(limits);
+    reader.decode()
+}
+
 fn resize_jpeg(bytes: &[u8], size: u32) -> Result<Vec<u8>, String> {
-    let image = image::load_from_memory(bytes)
-        .map_err(|error| format!("Could not decode image: {error}"))?;
-    if image.width() > 12_000 || image.height() > 12_000 {
-        return Err("Image dimensions are unexpectedly large.".to_owned());
-    }
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(12_000);
+    limits.max_image_height = Some(12_000);
+    let image = decode_with_limits(bytes, limits).map_err(|error| match error {
+        image::ImageError::Limits(limit)
+            if matches!(limit.kind(), image::error::LimitErrorKind::DimensionError) =>
+        {
+            "Image dimensions are unexpectedly large.".to_owned()
+        }
+        image::ImageError::Limits(limit)
+            if matches!(
+                limit.kind(),
+                image::error::LimitErrorKind::InsufficientMemory
+            ) =>
+        {
+            "Image is too large to decode.".to_owned()
+        }
+        other => format!("Could not decode image: {other}"),
+    })?;
     // `DynamicImage::thumbnail` fits the source within the bounding box and
     // preserves aspect ratio. `imageops::thumbnail` would stretch it to a square.
     let resized = image.thumbnail(size, size).to_rgb8();
@@ -312,8 +335,9 @@ fn hex_prefix(bytes: &[u8], count: usize) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::resize_jpeg;
-    use image::{DynamicImage, ImageFormat, Rgb, RgbImage};
+    use super::{decode_with_limits, resize_jpeg};
+    use image::error::LimitErrorKind;
+    use image::{DynamicImage, ImageError, ImageFormat, Limits, Rgb, RgbImage};
     use std::io::Cursor;
 
     #[test]
@@ -329,5 +353,24 @@ mod tests {
         assert_eq!((resized.width(), resized.height()), (100, 50));
         assert!(resized.width() <= 100);
         assert!(resized.height() <= 100);
+    }
+
+    #[test]
+    fn decode_with_limits_enforces_dimensions_before_allocating() {
+        let source = DynamicImage::ImageRgb8(RgbImage::from_fn(11, 4, |x, y| {
+            Rgb([(x * 10) as u8, (y * 20) as u8, 120])
+        }));
+        let mut input = Cursor::new(Vec::new());
+        source.write_to(&mut input, ImageFormat::Png).unwrap();
+        decode_with_limits(input.get_ref(), Limits::default()).unwrap();
+        let mut limits = Limits::default();
+        limits.max_image_width = Some(10);
+        match decode_with_limits(input.get_ref(), limits).unwrap_err() {
+            ImageError::Limits(limit) => {
+                assert_eq!(limit.kind(), LimitErrorKind::DimensionError);
+            }
+            other => panic!("unexpected error: {other}"),
+        }
+        assert!(decode_with_limits(b"not an image", Limits::default()).is_err());
     }
 }

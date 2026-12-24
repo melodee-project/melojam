@@ -529,14 +529,8 @@ impl SessionStore {
                 status.as_u16()
             ));
         }
-        let bytes = response
-            .bytes()
-            .await
-            .map_err(|error| format!("Could not read artwork: {error}"))?;
-        if bytes.len() > 32 * 1024 * 1024 {
-            return Err("Artwork response was unexpectedly large.".to_owned());
-        }
-        Ok((content_type, bytes.to_vec()))
+        let bytes = read_body_limited(response, 32 * 1024 * 1024, "Artwork").await?;
+        Ok((content_type, bytes))
     }
 
     pub async fn fetch_avatar(&self) -> Result<(Option<String>, Vec<u8>), String> {
@@ -564,14 +558,8 @@ impl SessionStore {
                 format!("Avatar request failed with HTTP {}.", status.as_u16())
             });
         }
-        let bytes = response
-            .bytes()
-            .await
-            .map_err(|error| format!("Could not read avatar: {error}"))?;
-        if bytes.len() > session.max_avatar_bytes() {
-            return Err("Avatar response was unexpectedly large.".to_owned());
-        }
-        Ok((content_type, bytes.to_vec()))
+        let bytes = read_body_limited(response, session.max_avatar_bytes(), "Avatar").await?;
+        Ok((content_type, bytes))
     }
 
     pub async fn upload_avatar(
@@ -780,6 +768,34 @@ fn pem_certificates(bytes: &[u8]) -> Result<Vec<reqwest::Certificate>, String> {
         return Err("The CA file does not contain a PEM certificate.".to_owned());
     }
     Ok(certificates)
+}
+
+async fn read_body_limited(
+    response: reqwest::Response,
+    limit: usize,
+    what: &str,
+) -> Result<Vec<u8>, String> {
+    if let Some(length) = response.content_length() {
+        if length > limit as u64 {
+            return Err(format!("{what} response was unexpectedly large."));
+        }
+    }
+    let mut response = response;
+    let mut body = Vec::new();
+    loop {
+        let chunk = response
+            .chunk()
+            .await
+            .map_err(|error| format!("Could not read {}: {error}", what.to_ascii_lowercase()))?;
+        let Some(chunk) = chunk else {
+            break;
+        };
+        if body.len().saturating_add(chunk.len()) > limit {
+            return Err(format!("{what} response was unexpectedly large."));
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
 }
 
 fn extract_error_message(body: &Value, status: StatusCode) -> String {
@@ -1088,7 +1104,8 @@ async fn profile_avatar_response(response: reqwest::Response) -> Result<ApiRespo
 mod tests {
     use super::{
         api_version_supported, decode_avatar_upload, fetch_account, max_avatar_bytes_for,
-        normalized_base, resolve_media_url, validate_api_path, ApiError, SessionStore,
+        normalized_base, read_body_limited, resolve_media_url, validate_api_path, ApiError,
+        SessionStore,
     };
     use crate::models::ServerCapabilities;
     use crate::store::Store;
@@ -1339,5 +1356,33 @@ mod tests {
         );
         assert!(resolve_media_url(base, "https://elsewhere.example/stream").is_err());
         assert!(resolve_media_url(base, "http://music.example.com/stream").is_err());
+    }
+
+    async fn limited_body_for(response: String, limit: usize) -> Result<Vec<u8>, String> {
+        let (base, handle) = spawn_once(response);
+        let client = reqwest::Client::builder().build().unwrap();
+        let response = client.get(&base).send().await.unwrap();
+        let result = read_body_limited(response, limit, "Artwork").await;
+        handle.join().unwrap();
+        result
+    }
+
+    #[tokio::test]
+    async fn read_body_limited_enforces_declared_content_length() {
+        let body = "x".repeat(100);
+        let declared = format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        assert!(limited_body_for(declared.clone(), 10).await.is_err());
+        assert_eq!(limited_body_for(declared, 100).await.unwrap().len(), 100);
+    }
+
+    #[tokio::test]
+    async fn read_body_limited_enforces_the_limit_without_content_length() {
+        let body = "x".repeat(100);
+        let streamed = format!("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{body}");
+        assert!(limited_body_for(streamed.clone(), 10).await.is_err());
+        assert_eq!(limited_body_for(streamed, 100).await.unwrap().len(), 100);
     }
 }
