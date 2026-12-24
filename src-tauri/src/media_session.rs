@@ -472,45 +472,42 @@ mod tests {
             .expect("set playback");
         std::thread::sleep(Duration::from_millis(250));
 
-        let connection = zbus::blocking::Connection::session().expect("session bus");
+        let connection = zbus::block_on(zbus::Connection::session()).expect("session bus");
         let service = format!("org.mpris.MediaPlayer2.{dbus_name}");
         let path = "/org/mpris/MediaPlayer2";
         let player_interface = "org.mpris.MediaPlayer2.Player";
-        connection
-            .call_method(
-                Some(service.as_str()),
-                path,
-                Some(player_interface),
-                "PlayPause",
-                &(),
-            )
-            .expect("PlayPause call");
+        zbus::block_on(connection.call_method(
+            Some(service.as_str()),
+            path,
+            Some(player_interface),
+            "PlayPause",
+            &(),
+        ))
+        .expect("PlayPause call");
         assert_eq!(
             rx.recv_timeout(Duration::from_secs(2)).unwrap(),
             Some(MediaCommand::Toggle)
         );
-        connection
-            .call_method(
-                Some(service.as_str()),
-                path,
-                Some(player_interface),
-                "Next",
-                &(),
-            )
-            .expect("Next call");
+        zbus::block_on(connection.call_method(
+            Some(service.as_str()),
+            path,
+            Some(player_interface),
+            "Next",
+            &(),
+        ))
+        .expect("Next call");
         assert_eq!(
             rx.recv_timeout(Duration::from_secs(2)).unwrap(),
             Some(MediaCommand::Next)
         );
-        connection
-            .call_method(
-                Some(service.as_str()),
-                path,
-                Some("org.freedesktop.DBus.Properties"),
-                "Get",
-                &(player_interface, "Metadata"),
-            )
-            .expect("Metadata property");
+        zbus::block_on(connection.call_method(
+            Some(service.as_str()),
+            path,
+            Some("org.freedesktop.DBus.Properties"),
+            "Get",
+            &(player_interface, "Metadata"),
+        ))
+        .expect("Metadata property");
     }
 
     #[test]
