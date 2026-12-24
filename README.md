@@ -13,7 +13,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square" alt="MIT license"></a>
   <a href="https://tauri.app/"><img src="https://img.shields.io/badge/Tauri-2-24C8DB.svg?style=flat-square" alt="Tauri 2"></a>
   <a href="https://react.dev/"><img src="https://img.shields.io/badge/React-19-61DAFB.svg?style=flat-square" alt="React"></a>
-  <a href="https://www.rust-lang.org/"><img src="https://img.shields.io/badge/Rust-1.92%2B-DEA584.svg?style=flat-square" alt="Rust 1.92+"></a>
+  <a href="https://www.rust-lang.org/"><img src="https://img.shields.io/badge/Rust-1.100.1%2B-DEA584.svg?style=flat-square" alt="Rust 1.100.1+"></a>
   <a href="https://www.typescriptlang.org/"><img src="https://img.shields.io/badge/TypeScript-7-3178C6.svg?style=flat-square" alt="TypeScript"></a>
   <a href="contracts/melodee-openapi-1.17.0.json"><img src="https://img.shields.io/badge/Melodee_API-1.17%2B-6B4FBB.svg?style=flat-square" alt="Melodee Native API 1.17+"></a>
 </p>
@@ -33,7 +33,7 @@
 
 MeloJam is a from-scratch Tauri 2 client for the Melodee Native API. It brings the catalog, artwork, playlists, favorites and listening history into a focused desktop app with native playback, a persistent queue, six theme families in light and dark, and a listener profile and avatar editor (subject to Melodee's interactive-session restriction).
 
-The current package version is **2026.12.2**; changes are recorded in [CHANGELOG.md](CHANGELOG.md), including Melodee API **1.17** alignment, session capability discovery, the profile/avatar editor, notifications and media-key controls. These are verified by automated checks, with live verification status tracked in [docs/VALIDATION.md](docs/VALIDATION.md). It is a working, Linux-tested implementation of the player, not a finished clone of every music-player feature. The [Status and limitations](#status-and-limitations) section spells out what is in place and what is not.
+The current package version is **2026.12.2**; changes are recorded in [CHANGELOG.md](CHANGELOG.md), including Melodee API **1.17** alignment, session capability discovery, the profile/avatar editor, notifications and media-key controls. Unreleased work adds opt-in autoplay, tray and mini-player controls, and a move from SQLite to DecentDB with a one-time import. These are verified by automated checks, with live verification status tracked in [docs/VALIDATION.md](docs/VALIDATION.md). It is a working, Linux-tested implementation of the player, not a finished clone of every music-player feature. The [Status and limitations](#status-and-limitations) section spells out what is in place and what is not.
 
 ## Features
 
@@ -98,7 +98,12 @@ The current package version is **2026.12.2**; changes are recorded in [CHANGELOG
 - Comfortable or compact density, an optional ambient artwork wash in Now Playing and page heroes, and a dedicated theme preview grid in Settings.
 - The current user's custom avatar appears in the sidebar account card, on Home as a greeting portrait, on the expanded Now Playing view, in Settings, and on action-feedback toasts such as "Added to favorites". Avatar state refreshes from `/api/v1/auth/principal`, and the avatar cache is keyed by revision.
 - Edit your listener profile from Settings when the server permits device-credential profile writes: display name, public-profile visibility, tagline, verified email display, website URL display, public profile link copy/open, and custom avatar upload or removal. The editor reads and updates the Melodee profile settings endpoints, validates fields and avatar type, and follows the server-advertised `maxArtworkBytes` limit (50 MiB by default) before sending.
-- The MeloJam play-wave badge is the tray icon and the in-app brand mark. The tray menu offers Show and Quit. The vector source is at [assets/logo/melojam-logo.svg](assets/logo/melojam-logo.svg).
+- The MeloJam play-wave badge is the tray icon and the in-app brand mark. The tray menu shows the current track and offers Play/Pause, Previous, Next, Show, Mini Player and Quit. The vector source is at [assets/logo/melojam-logo.svg](assets/logo/melojam-logo.svg).
+
+### Autoplay and desktop controls
+
+- **Keep playing** (off by default) asks Melodee for similar tracks when the final queue entry starts and appends a bounded batch only if that track finishes naturally. Explicit skips, cleared queues and repeat modes never trigger it, and failures stop playback at the queue end with a visible message.
+- Tray controls show the current track and offer Play/Pause, Previous and Next, alongside Show, Mini Player and Quit. A small **Mini Player** window opens from the tray or the player bar and provides cover, title/artist, seek and transport controls without the main window; closing it hides it.
 
 ### Desktop notifications
 
@@ -133,7 +138,6 @@ The [CI workflow](.github/workflows/ci.yml) runs type-checking, Biome lint, fron
 - Concert-specific metadata authoring; concert playlists with existing tracks are displayed and played read-only.
 - Live profile/avatar editing from the app against Melodee 1.17. The editor and API commands exist for the 1.15+ profile API, but Melodee 1.17 restricts `/profile/settings` to interactive browser sessions and requires recent interactive authentication for profile-settings and avatar mutations. A device-grant session shows a read-only notice and the "Manage account on Melodee" link until the server permits device credentials for those routes.
 - Offline downloads beyond the transparent playback cache.
-- Playback controls in the tray and a mini-player window. The tray currently offers Show and Quit.
 - Native notification click/action handling and updating an already-shown notification when artwork arrives late; Linux sandboxed `image-data` fallback for future Flatpak/Snap builds; live macOS and Windows notification and media-control validation; dynamic MPRIS `CanGoNext`/`CanGoPrevious` and `LoopStatus` reporting (hardware keys and metadata are handled through `souvlaki`).
 - Signed installers, and packaged builds validated on Windows and macOS. The repository contains the target configuration and platform icons, but this release was only exercised on Linux. See the verification record for what was and was not exercised.
 
@@ -156,15 +160,17 @@ The [CI workflow](.github/workflows/ci.yml) runs type-checking, Biome lint, fron
 ### Build host
 
 - Node.js 24+ and pnpm 12+.
-- Rust 1.92+ with Cargo.
+- Rust 1.100.1+ with Cargo.
 - Tauri 2 prerequisites for your platform:
 
   | Platform | Prerequisites |
   | --- | --- |
-  | Fedora | `sudo dnf install webkit2gtk4.1-devel gtk3-devel libsoup3-devel javascriptcoregtk4.1-devel alsa-lib-devel libsecret-devel openssl-devel librsvg2-devel libappindicator-gtk3-devel` |
-  | Debian / Ubuntu | `sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libasound2-dev libsecret-1-dev libssl-dev librsvg2-dev libayatana-appindicator3-dev patchelf` |
-  | macOS | Xcode Command Line Tools |
-  | Windows | Microsoft C++ Build Tools and WebView2 (present on Windows 11) |
+  | Fedora | `sudo dnf install webkit2gtk4.1-devel gtk3-devel libsoup3-devel javascriptcoregtk4.1-devel alsa-lib-devel libsecret-devel openssl-devel librsvg2-devel libappindicator-gtk3-devel clang libclang-devel` |
+  | Debian / Ubuntu | `sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libasound2-dev libsecret-1-dev libssl-dev librsvg2-dev libayatana-appindicator3-dev patchelf clang libclang-dev` |
+  | macOS | Xcode Command Line Tools (including the bundled Clang and libclang) |
+  | Windows | Microsoft C++ Build Tools, LLVM (libclang), and WebView2 (present on Windows 11) |
+
+- DecentDB builds a bundled PostgreSQL parser at compile time, so a C/C++ compiler and Clang's libclang must be available; the packages above include them. The generated bundles do not need these tools at runtime.
 
 - Linux tray icon: the player uses the AppIndicator runtime. The Fedora and Debian packages above include it; without it, the app still starts and logs a warning in place of the tray icon.
 - Audio output through the host OS. Tests do not require an audio device.
@@ -196,7 +202,7 @@ Tauri runs `pnpm build` before bundling; run `pnpm build` alone when you only wa
 
 ### Local data and caches
 
-MeloJam stores state under the Tauri application-data directory (on Linux normally `~/.local/share/dev.melojam.player/`): `melojam.sqlite3` for the server profile, notification settings, queue snapshot and retryable play outbox; `playback-cache/audio/` for the 2 GiB audio cache; `artwork-cache/<account-hash>/` for the 256 MiB artwork and avatar cache; and `notifications/melojam-notification.png` for the local app mark used by Linux freedesktop notifications. The bearer token stays in the OS credential store under service `dev.melojam.player` rather than in these files. See [Development notes](docs/DEVELOPMENT.md#where-local-state-lives).
+MeloJam stores state under the Tauri application-data directory (on Linux normally `~/.local/share/dev.melojam.player/`): `melojam.ddb` for the server profile, notification settings, queue snapshot and retryable play outbox; `playback-cache/audio/` for the 2 GiB audio cache; `artwork-cache/<account-hash>/` for the 256 MiB artwork and avatar cache; and `notifications/melojam-notification.png` for the local app mark used by Linux freedesktop notifications. On the first launch after upgrading from a SQLite build, the old `melojam.sqlite3` is read once and its state is imported into DecentDB; the old file is left untouched as a backup and is never written to again. The bearer token stays in the OS credential store under service `dev.melojam.player` rather than in these files. See [Development notes](docs/DEVELOPMENT.md#where-local-state-lives).
 
 ## Screenshots
 
@@ -229,7 +235,7 @@ Tauri 2 Rust core
   ├─ ArtService    authenticated fetch, resize, disk/memory cache
   ├─ PlayerService occurrence queue, scheduler, reports, persistence
   │    └─ audio thread (Rodio + CPAL): decoder, output player, seek, volume
-  └─ SQLite        settings, queue snapshot, per-account play outbox
+  └─ DecentDB      settings, queue snapshot, per-account play outbox
         │
         └──────────── HTTPS + bearer token ───────────► Melodee Native API
 ```
@@ -241,9 +247,9 @@ Tauri 2 Rust core
 
 ### Technology stack
 
-- **Desktop shell:** Tauri 2, Rust 1.92+, WebKit/WebView2
+- **Desktop shell:** Tauri 2, Rust 1.100.1+, WebKit/WebView2
 - **Frontend:** React, TypeScript, Vite, TanStack Query, Zustand, React Router
-- **Audio and storage:** Rodio 0.23 (CPAL + Symphonia), `reqwest` 0.13 with rustls, SQLite via `rusqlite`, platform keyring
+- **Audio and storage:** Rodio 0.23 (CPAL + Symphonia), `reqwest` 0.13 with rustls, DecentDB 3.2, platform keyring
 - **Desktop notifications:** `zbus` freedesktop notifications on Linux; `notify-rust` native notifications with image support on macOS and Windows
 - **Media controls:** `souvlaki` 0.9 for MPRIS on Linux, Now Playing/MediaPlayer on macOS and SMTC on Windows
 - **Tests:** Vitest for the frontend; Rust's built-in test runner for the core
@@ -264,7 +270,7 @@ src-tauri/src/               Rust core
   player.rs                  queue scheduler, audio worker, cache, reports
   notifications.rs           track notifications, settings, artwork payloads and OS backends
   media_session.rs           MPRIS / macOS Now Playing / Windows SMTC bridge and artwork updates
-  store.rs                   SQLite settings, queue, outbox
+  store.rs                   DecentDB settings, queue, outbox and the one-time SQLite import
   models.rs                  shared wire types
 contracts/                   pinned OpenAPI 1.17.0 artifact
 docs/
@@ -280,7 +286,7 @@ assets/                      development fixtures
 
 - The app has no telemetry, analytics, ads or remote fonts. Fonts and icons ship in the bundle.
 - Only the Melodee native API is reachable through the API gateway; administrative endpoints are refused there as well.
-- The session token is stored with the platform credential store through the `keyring` crate. It is never written to SQLite, localStorage or the DOM.
+- The session token is stored with the platform credential store through the `keyring` crate. It is never written to the local database, localStorage or the DOM.
 - Outbox entries are scoped to the account that produced them, so signing in as another listener on the same machine cannot replay another account's listening events.
 - TLS verification is always on. Local HTTP is accepted only for loopback hostnames.
 - The webview runs under a restrictive CSP and cannot fetch the server directly.
@@ -315,7 +321,7 @@ The gates run whitespace and repository hygiene checks, then the same frontend t
 
 The [CI workflow](.github/workflows/ci.yml) runs type-checking, Biome lint, frontend tests, the web build, Rust formatting, clippy and Rust tests on Ubuntu, Windows and macOS. It does not build packaged installers or sign artifacts. The release workflow runs the same pre-push gates before bundling and records build provenance; the bundles remain unsigned.
 
-Rust tests cover server-origin/TLS and API-path validation, API version gates, typed session errors, capability-driven avatar limits and avatar upload validation, notification policy/payload/settings/occurrence deduplication and Linux artwork hints, media-session snapshot/command mapping, queue scheduling and command state, repeat/shuffle rules, shuffled starts, the history cap, account-scoped SQLite queues, outbox backoff/retention and account attribution, audio stall detection, digest-only cache names, bounded image downloads and decoding, artwork pruning gates, the production CSP configuration, aspect-ratio-preserving artwork resizing and the embedded tray icon asset. Frontend Vitest tests cover formatting, the media cache, theme parsing, API helpers and path encoding, session-expiry events, media-key mapping, profile update validation and PATCH payloads, server-advertised avatar limits, avatar API commands, notification settings/API wiring and the notification settings UI, the profile editor form and device-credential refusal state, dynamic count formatting, MQL diagnostics, evaluation snapshot enrichment and legacy evaluation fallback. The live WebDriver checks and measured 500-track results are in [docs/VALIDATION.md](docs/VALIDATION.md).
+Rust tests cover server-origin/TLS and API-path validation, API version gates, typed session errors, capability-driven avatar limits and avatar upload validation, notification policy/payload/settings/occurrence deduplication and Linux artwork hints, media-session snapshot/command mapping, queue scheduling and command state, repeat/shuffle rules, shuffled starts, the history cap, account-scoped DecentDB queues, the one-time SQLite import, outbox backoff/retention and account attribution, audio stall detection, digest-only cache names, bounded image downloads and decoding, artwork pruning gates, the production CSP configuration, aspect-ratio-preserving artwork resizing and the embedded tray icon asset. Frontend Vitest tests cover formatting, the media cache, theme parsing, API helpers and path encoding, session-expiry events, media-key mapping, profile update validation and PATCH payloads, server-advertised avatar limits, avatar API commands, notification settings/API wiring and the notification settings UI, the profile editor form and device-credential refusal state, dynamic count formatting, MQL diagnostics, evaluation snapshot enrichment and legacy evaluation fallback. The live WebDriver checks and measured 500-track results are in [docs/VALIDATION.md](docs/VALIDATION.md).
 
 ## Documentation
 

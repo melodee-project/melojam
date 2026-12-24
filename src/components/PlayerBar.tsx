@@ -1,4 +1,5 @@
 import {
+  AppWindow,
   ListMusic,
   Maximize2,
   Pause,
@@ -13,9 +14,11 @@ import {
   VolumeX,
 } from "lucide-react";
 import { type CSSProperties, useEffect, useState } from "react";
+import { errorMessage, playerCommands } from "../lib/api";
 import { formatDuration } from "../lib/format";
 import { mediaKeyAction } from "../lib/mediaKeys";
 import { usePlayerStore } from "../lib/playerStore";
+import { notify } from "../lib/toast";
 import { trackArtist, trackArtwork } from "../lib/trackDisplay";
 import type { RepeatMode } from "../lib/types";
 import { Artwork } from "./Artwork";
@@ -223,6 +226,19 @@ export function PlayerBar() {
         </div>
 
         <div className="playerbar__tools">
+          <button
+            type="button"
+            className="transport-button playerbar__mini"
+            aria-label="Open mini player"
+            title="Mini player"
+            onClick={() => {
+              void playerCommands.showMiniPlayer().catch((error) => {
+                notify("Mini player", errorMessage(error), "error");
+              });
+            }}
+          >
+            <AppWindow size={16} />
+          </button>
           <button
             type="button"
             className="transport-button playerbar__expand"

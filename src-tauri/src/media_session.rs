@@ -398,6 +398,9 @@ mod tests {
             error: None,
             can_go_next: true,
             can_go_previous: false,
+            autoplay: false,
+            autoplay_pending: false,
+            autoplay_error: None,
         }
     }
 

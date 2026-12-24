@@ -19,7 +19,7 @@ use crate::api::{resolve_media_url, ActiveSession, SessionStore};
 use crate::media_session::MediaSession;
 use crate::models::{
     EnqueueRequest, PlayTracksRequest, PlayerQueue, PlayerSnapshot, QueueEntry, QueuePersisted,
-    RepeatMode,
+    QueueTrack, RepeatMode,
 };
 use crate::notifications::NotificationService;
 use crate::store::Store;
@@ -28,6 +28,8 @@ const AUDIO_CACHE_LIMIT_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 const HISTORY_LIMIT: usize = 200;
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(300);
 const PLAYER_STATE_EVENT: &str = "player:state";
+const AUTOPLAY_KEY: &str = "player.autoplay";
+const AUTOPLAY_BATCH_SIZE: u32 = 20;
 
 enum AudioCommand {
     Play { generation: u64, path: PathBuf },
@@ -408,6 +410,11 @@ struct PlayerState {
     generation: u64,
     attempt: Option<ActiveAttempt>,
     account_id: Option<String>,
+    autoplay: bool,
+    autoplay_candidates: Vec<QueueTrack>,
+    autoplay_for: Option<String>,
+    autoplay_request: Option<(u64, String)>,
+    autoplay_error: Option<String>,
 }
 
 impl PlayerState {
@@ -418,6 +425,7 @@ impl PlayerState {
     }
 
     fn begin_load(&mut self, occurrence_id: String, duration_ms: Option<i64>) -> u64 {
+        self.clear_autoplay_attempt();
         self.current = Some(occurrence_id);
         self.shuffle_remaining
             .retain(|id| self.current.as_deref() != Some(id.as_str()));
@@ -433,6 +441,7 @@ impl PlayerState {
     }
 
     fn reset_to_idle(&mut self) {
+        self.clear_autoplay_attempt();
         self.current = None;
         self.status = "idle".to_owned();
         self.is_playing = false;
@@ -450,9 +459,21 @@ impl PlayerState {
         self.is_playing = false;
         self.audio_loaded = false;
         self.attempt = None;
+        self.autoplay_candidates.clear();
+        self.autoplay_for = None;
+        self.autoplay_request = None;
         self.generation = self.generation.wrapping_add(1);
     }
+
+    fn clear_autoplay_attempt(&mut self) {
+        self.autoplay_candidates.clear();
+        self.autoplay_for = None;
+        self.autoplay_request = None;
+        self.autoplay_error = None;
+    }
 }
+
+pub type PlayerStateListener = Arc<dyn Fn(&PlayerSnapshot) + Send + Sync>;
 
 struct PlayerInner {
     state: Mutex<PlayerState>,
@@ -465,6 +486,7 @@ struct PlayerInner {
     app: Option<AppHandle>,
     notifications: Option<Arc<NotificationService>>,
     media_session: std::sync::Mutex<Option<Arc<MediaSession>>>,
+    state_listener: std::sync::Mutex<Option<PlayerStateListener>>,
 }
 
 impl PlayerInner {
@@ -479,6 +501,14 @@ impl PlayerInner {
             .and_then(|guard| guard.clone());
         if let Some(media_session) = media_session {
             media_session.publish_snapshot(snapshot);
+        }
+        let listener = self
+            .state_listener
+            .lock()
+            .ok()
+            .and_then(|guard| guard.clone());
+        if let Some(listener) = listener {
+            listener(snapshot);
         }
     }
 }
@@ -507,6 +537,11 @@ impl PlayerService {
         let commands = spawn_audio_worker(events_tx);
         let _ = fs::create_dir_all(&cache_dir);
         let volume = store.load_volume().unwrap_or(0.8);
+        let autoplay = store
+            .get_setting(AUTOPLAY_KEY)
+            .ok()
+            .flatten()
+            .is_some_and(|value| value == "true");
         let state = PlayerState {
             queue: Vec::new(),
             current: None,
@@ -525,6 +560,11 @@ impl PlayerService {
             generation: 0,
             attempt: None,
             account_id: None,
+            autoplay,
+            autoplay_candidates: Vec::new(),
+            autoplay_for: None,
+            autoplay_request: None,
+            autoplay_error: None,
         };
 
         let inner = Arc::new(PlayerInner {
@@ -538,6 +578,7 @@ impl PlayerService {
             app,
             notifications,
             media_session: std::sync::Mutex::new(None),
+            state_listener: std::sync::Mutex::new(None),
         });
 
         // Apply the restored volume before anything can enqueue Play. The audio
@@ -626,6 +667,12 @@ impl PlayerService {
     pub fn attach_media_session(&self, session: Arc<MediaSession>) {
         if let Ok(mut guard) = self.inner.media_session.lock() {
             *guard = Some(session);
+        }
+    }
+
+    pub fn attach_state_listener(&self, listener: PlayerStateListener) {
+        if let Ok(mut guard) = self.inner.state_listener.lock() {
+            *guard = Some(listener);
         }
     }
 
@@ -892,6 +939,7 @@ impl PlayerService {
         let persisted = persisted_from(&state);
         drop(state);
         let _ = inner.store.save_queue(&persisted);
+        schedule_autoplay(&inner).await;
         Ok(snapshot_of(&inner).await)
     }
 
@@ -922,6 +970,7 @@ impl PlayerService {
         let persisted = persisted_from(&state);
         drop(state);
         let _ = inner.store.save_queue(&persisted);
+        schedule_autoplay(&inner).await;
         Ok(snapshot_of(&inner).await)
     }
 
@@ -1152,6 +1201,28 @@ impl PlayerService {
         Ok(snapshot_of(&inner).await)
     }
 
+    pub async fn set_autoplay(&self, enabled: bool) -> Result<PlayerSnapshot, String> {
+        let inner = self.inner.clone();
+        inner
+            .store
+            .set_setting(AUTOPLAY_KEY, if enabled { "true" } else { "false" })
+            .map_err(|error| format!("Could not save the autoplay setting: {error}"))?;
+        let snapshot = {
+            let mut state = inner.state.lock().await;
+            state.autoplay = enabled;
+            state.autoplay_error = None;
+            state.autoplay_candidates.clear();
+            state.autoplay_for = None;
+            state.autoplay_request = None;
+            snapshot_from(&state)
+        };
+        inner.emit(&snapshot);
+        if enabled {
+            schedule_autoplay(&inner).await;
+        }
+        Ok(snapshot_of(&inner).await)
+    }
+
     pub async fn set_shuffle(&self, shuffle: bool) -> Result<PlayerSnapshot, String> {
         let inner = self.inner.clone();
         let persisted = {
@@ -1183,6 +1254,7 @@ impl PlayerService {
         if let Some(persisted) = persisted {
             let _ = inner.store.save_queue(&persisted);
         }
+        schedule_autoplay(&inner).await;
         Ok(snapshot_of(&inner).await)
     }
 
@@ -1193,12 +1265,14 @@ impl PlayerService {
         let persisted = persisted_from(&state);
         drop(state);
         let _ = inner.store.save_queue(&persisted);
+        schedule_autoplay(&inner).await;
         Ok(snapshot_of(&inner).await)
     }
 }
 
 fn spawn_load(inner: Arc<PlayerInner>, generation: u64, occurrence_id: String) {
     tauri::async_runtime::spawn(async move {
+        schedule_autoplay(&inner).await;
         if let Err(error) = load_and_play(inner.clone(), generation, &occurrence_id).await {
             let snapshot = {
                 let mut state = inner.state.lock().await;
@@ -1669,7 +1743,10 @@ async fn handle_natural_end(inner: &Arc<PlayerInner>, generation: u64) {
             .unwrap_or(state.position_ms)
             .max(state.position_ms);
         let outgoing = state.take_outgoing().map(|(attempt, _)| attempt);
-        let target = select_next(&mut state, true);
+        let mut target = select_next(&mut state, true);
+        if target.is_none() && append_autoplay_candidates(&mut state) {
+            target = select_next(&mut state, true);
+        }
         let next = if let Some(target_id) = target {
             let duration = state
                 .queue
@@ -1751,6 +1828,9 @@ fn snapshot_from(state: &PlayerState) -> PlayerSnapshot {
         error: state.error.clone(),
         can_go_next: can_go_next(state),
         can_go_previous: can_go_previous(state),
+        autoplay: state.autoplay,
+        autoplay_pending: state.autoplay_request.is_some(),
+        autoplay_error: state.autoplay_error.clone(),
     }
 }
 
@@ -1812,6 +1892,134 @@ fn can_go_previous(state: &PlayerState) -> bool {
                 .position(|entry| &entry.occurrence_id == current)
         })
         .is_some_and(|index| index > 0)
+}
+
+fn autoplay_eligible(state: &PlayerState, current: &str) -> bool {
+    state.autoplay
+        && state.repeat_mode == RepeatMode::Off
+        && matches!(state.status.as_str(), "loading" | "playing" | "paused")
+        && state.current.as_deref() == Some(current)
+        && select_next_preview(state).is_none()
+}
+
+fn filter_autoplay_candidates(state: &PlayerState, items: Vec<QueueTrack>) -> Vec<QueueTrack> {
+    let mut seen: HashSet<String> = state
+        .queue
+        .iter()
+        .map(|entry| entry.track.id.clone())
+        .collect();
+    items
+        .into_iter()
+        .filter(|track| track.available != Some(false) && seen.insert(track.id.clone()))
+        .take(AUTOPLAY_BATCH_SIZE as usize)
+        .collect()
+}
+
+/// Ask for the next batch when the current entry is the final one in the
+/// planned playback. The result is only appended if that entry ends naturally.
+async fn schedule_autoplay(inner: &Arc<PlayerInner>) {
+    let request = {
+        let mut state = inner.state.lock().await;
+        let Some(current) = state.current.clone() else {
+            return;
+        };
+        if !autoplay_eligible(&state, &current)
+            || state.autoplay_for.as_deref() == Some(current.as_str())
+            || state.autoplay_request.is_some()
+        {
+            return;
+        }
+        let Some(seed) = current_entry(&state).map(|entry| entry.track.id.clone()) else {
+            return;
+        };
+        state.autoplay_request = Some((state.generation, current.clone()));
+        state.autoplay_error = None;
+        let snapshot = snapshot_from(&state);
+        (snapshot, state.generation, current, seed)
+    };
+    let (snapshot, generation, occurrence, seed) = request;
+    inner.emit(&snapshot);
+
+    let inner = inner.clone();
+    tauri::async_runtime::spawn(async move {
+        let result = inner
+            .session
+            .fetch_autoplay(&seed, AUTOPLAY_BATCH_SIZE)
+            .await;
+        let snapshot = {
+            let mut state = inner.state.lock().await;
+            if state.generation != generation
+                || state.current.as_deref() != Some(occurrence.as_str())
+                || state.autoplay_request.as_ref() != Some(&(generation, occurrence.clone()))
+            {
+                return;
+            }
+            state.autoplay_request = None;
+            if !state.autoplay {
+                return;
+            }
+            state.autoplay_for = Some(occurrence);
+            match result {
+                Ok(items) => {
+                    let items = filter_autoplay_candidates(&state, items);
+                    if items.is_empty() {
+                        state.autoplay_candidates.clear();
+                        state.autoplay_error = Some(
+                            "No more tracks are available. Playback will stop at the end of the queue."
+                                .to_owned(),
+                        );
+                    } else {
+                        state.autoplay_candidates = items;
+                        state.autoplay_error = None;
+                    }
+                }
+                Err(_) => {
+                    state.autoplay_candidates.clear();
+                    state.autoplay_error = Some(
+                        "Autoplay is unavailable right now. Playback will stop at the end of the queue."
+                            .to_owned(),
+                    );
+                }
+            }
+            Some(snapshot_from(&state))
+        };
+        if let Some(snapshot) = snapshot {
+            inner.emit(&snapshot);
+        }
+    });
+}
+
+fn append_autoplay_candidates(state: &mut PlayerState) -> bool {
+    if !state.autoplay || state.repeat_mode != RepeatMode::Off {
+        return false;
+    }
+    let Some(current) = state.current.clone() else {
+        return false;
+    };
+    if state.autoplay_for.as_deref() != Some(current.as_str()) {
+        return false;
+    }
+    let candidates = std::mem::take(&mut state.autoplay_candidates);
+    state.autoplay_for = None;
+    state.autoplay_error = None;
+    if candidates.is_empty() {
+        return false;
+    }
+    let mut new_ids = Vec::with_capacity(candidates.len());
+    for track in candidates {
+        let occurrence_id = Uuid::new_v4().to_string();
+        new_ids.push(occurrence_id.clone());
+        state.queue.push(QueueEntry {
+            occurrence_id,
+            track,
+        });
+    }
+    state.queue_revision = state.queue_revision.wrapping_add(1);
+    if state.shuffle {
+        shuffle_ids(&mut new_ids);
+        state.shuffle_remaining = new_ids;
+    }
+    true
 }
 
 fn select_next(state: &mut PlayerState, natural: bool) -> Option<String> {
@@ -2098,7 +2306,99 @@ mod tests {
             generation: 1,
             attempt: None,
             account_id: None,
+            autoplay: false,
+            autoplay_candidates: Vec::new(),
+            autoplay_for: None,
+            autoplay_request: None,
+            autoplay_error: None,
         }
+    }
+
+    #[test]
+    fn autoplay_candidates_are_appended_as_ordinary_queue_entries() {
+        let mut player = state(&["a"], "a");
+        player.autoplay = true;
+        player.autoplay_for = Some("a".to_owned());
+        player.autoplay_candidates = tracks(&["b", "c"]);
+        assert_eq!(player.autoplay_error, None);
+
+        assert!(append_autoplay_candidates(&mut player));
+        assert_eq!(player.queue.len(), 3);
+        assert!(player.autoplay_candidates.is_empty());
+        assert_eq!(player.autoplay_for, None);
+        assert_eq!(player.queue_revision, 2);
+
+        let next = select_next(&mut player, true).expect("the first candidate plays next");
+        let next_track = player
+            .queue
+            .iter()
+            .find(|entry| entry.occurrence_id == next)
+            .map(|entry| entry.track.id.as_str());
+        assert_eq!(next_track, Some("track-b"));
+    }
+
+    #[test]
+    fn autoplay_only_waits_for_a_natural_end_and_is_off_by_default() {
+        let mut player = state(&["a", "b"], "a");
+        assert!(!autoplay_eligible(&player, "a"));
+        player.autoplay = true;
+        assert!(!autoplay_eligible(&player, "a"));
+
+        let mut player = state(&["a"], "a");
+        assert!(!autoplay_eligible(&player, "a"));
+        player.autoplay = true;
+        player.autoplay_for = Some("a".to_owned());
+        player.autoplay_candidates = tracks(&["b"]);
+        assert_eq!(select_next(&mut player, false), None);
+        assert_eq!(player.queue.len(), 1);
+
+        player.repeat_mode = RepeatMode::All;
+        assert!(!autoplay_eligible(&player, "a"));
+        player.repeat_mode = RepeatMode::One;
+        assert!(!autoplay_eligible(&player, "a"));
+    }
+
+    #[test]
+    fn autoplay_candidates_exclude_queued_and_duplicate_tracks() {
+        let player = state(&["a"], "a");
+        let candidates = tracks(&["b", "a", "b", "c"]);
+        let filtered = filter_autoplay_candidates(&player, candidates);
+        let ids: Vec<&str> = filtered.iter().map(|track| track.id.as_str()).collect();
+        assert_eq!(ids, vec!["track-b", "track-c"]);
+    }
+
+    #[test]
+    fn autoplay_does_not_append_when_switched_off_or_when_repeating() {
+        let mut player = state(&["a"], "a");
+        player.autoplay = true;
+        player.autoplay_for = Some("a".to_owned());
+        player.autoplay_candidates = tracks(&["b"]);
+        player.repeat_mode = RepeatMode::All;
+        assert!(!append_autoplay_candidates(&mut player));
+        assert_eq!(player.queue.len(), 1);
+
+        player.repeat_mode = RepeatMode::Off;
+        player.autoplay = false;
+        assert!(!append_autoplay_candidates(&mut player));
+        assert_eq!(player.queue.len(), 1);
+    }
+
+    #[test]
+    fn autoplay_append_respects_shuffle() {
+        let mut player = state(&["a"], "a");
+        player.autoplay = true;
+        player.autoplay_for = Some("a".to_owned());
+        player.autoplay_candidates = tracks(&["b", "c"]);
+        player.shuffle = true;
+        assert!(append_autoplay_candidates(&mut player));
+        assert_eq!(player.shuffle_remaining.len(), 2);
+        let next = select_next(&mut player, true).expect("shuffle picks a candidate");
+        let next_track = player
+            .queue
+            .iter()
+            .find(|entry| entry.occurrence_id == next)
+            .map(|entry| entry.track.id.clone());
+        assert!(matches!(next_track.as_deref(), Some("track-b" | "track-c")));
     }
 
     #[test]

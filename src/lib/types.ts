@@ -521,6 +521,9 @@ export type PlayerSnapshot = {
   error: string | null;
   canGoNext: boolean;
   canGoPrevious: boolean;
+  autoplay: boolean;
+  autoplayPending: boolean;
+  autoplayError: string | null;
 };
 
 export type PlayerQueue = {
