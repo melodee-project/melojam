@@ -10,6 +10,9 @@ versions were not tagged or published.
 
 ## [Unreleased]
 
+### Added
+- Added Dependabot version updates for Cargo, npm/pnpm and GitHub Actions, and a scheduled dependency-audit workflow that runs `pnpm audit` and `cargo audit`; the opt-in local audit gate now runs both audits as well.
+
 ### Changed
 - Grouped controls in Settings, playlist tools, ratings, feedback and notifications now use native grouping elements, and icon-only status indicators expose accessible roles.
 - Artwork cache pruning now runs after every 64 cached images and at most once every ten minutes, instead of scanning the cache after every cached image.

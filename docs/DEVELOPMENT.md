@@ -101,14 +101,16 @@ Run the local gates from the repository root before pushing:
 python3 scripts/do-prechecks.py          # everything
 python3 scripts/do-prechecks.py --fast   # skip frontend tests, web build and Rust tests
 python3 scripts/do-prechecks.py --list   # show the gate sequence
-python3 scripts/do-prechecks.py --audit  # also run pnpm audit (network)
+python3 scripts/do-prechecks.py --audit  # also run pnpm and cargo audit (network)
 ```
 
 The script requires Python 3.9+, Git, Node 24+, pnpm 12+ and Rust 1.92+. It
 checks that `node_modules` is installed, then runs whitespace and repository
 hygiene checks, the frontend type-check, Biome lint, Vitest suite and web
 production build, and Rust formatting, clippy and tests. Checks stop at the
-first failure; formatting is checked, not fixed.
+first failure; formatting is checked, not fixed. The opt-in audit additionally runs
+`pnpm audit --audit-level low` and `cargo audit --file src-tauri/Cargo.lock`;
+`cargo-audit` must be installed separately and is never silently skipped.
 
 ## Frontend lint policy
 

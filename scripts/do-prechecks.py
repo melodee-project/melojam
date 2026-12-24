@@ -13,7 +13,7 @@ Usage:
     python3 scripts/do-prechecks.py            # everything
     python3 scripts/do-prechecks.py --fast     # skip tests and the web build
     python3 scripts/do-prechecks.py --list     # show the gate sequence
-    python3 scripts/do-prechecks.py --audit    # also run pnpm audit (network)
+    python3 scripts/do-prechecks.py --audit    # also run pnpm and cargo audit (network)
 
 Exit codes: 0 all selected gates passed, 1 a gate failed, 2 prechecks could not
 start, 130 interrupted.
@@ -92,6 +92,7 @@ def checks_for(*, fast: bool = False, audit: bool = False) -> list[Check]:
     ]
     if audit:
         checks.append(Check("Frontend dependency audit", "audit"))
+        checks.append(Check("Rust dependency audit", "rust-audit"))
     checks += [
         Check("Frontend typecheck", "web-typecheck"),
         Check("Frontend linter", "web-lint"),
@@ -118,6 +119,16 @@ def _command_for_execution(argv: Sequence[str]) -> Sequence[str] | str:
     if os.name == "nt" and Path(executable).suffix.lower() in {".cmd", ".bat"}:
         return subprocess.list2cmdline([str(executable), *argv[1:]])
     return [str(executable), *argv[1:]]
+
+
+def cargo_audit_gate() -> int:
+    if shutil.which("cargo-audit") is None:
+        print(
+            "cargo-audit is not installed; run `cargo install cargo-audit --locked`",
+            file=sys.stderr,
+        )
+        return 1
+    return run_command(("cargo", "audit", "--file", "src-tauri/Cargo.lock"))
 
 
 def run_command(argv: Sequence[str], cwd: Path = ROOT) -> int:
@@ -412,6 +423,7 @@ GATES: dict[str, Callable[[], int]] = {
     "staged": lambda: run_command(("git", "diff", "--cached", "--check")),
     "repo": repo_gate,
     "audit": lambda: run_command(pnpm_command("audit", "--audit-level", "low")),
+    "rust-audit": cargo_audit_gate,
     "web-typecheck": lambda: run_command(pnpm_command("typecheck")),
     "web-lint": lambda: run_command(pnpm_command("lint")),
     "web-tests": lambda: run_command(pnpm_command("test:web")),
@@ -479,7 +491,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--audit",
         action="store_true",
-        help="also run pnpm audit (requires network)",
+        help="also run pnpm audit and cargo audit (requires network)",
     )
     parser.add_argument("--list", action="store_true", help="list the gate sequence and exit")
     args = parser.parse_args(argv)

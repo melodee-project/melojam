@@ -308,7 +308,7 @@ Run all local pre-push gates with:
 python3 scripts/do-prechecks.py          # everything
 python3 scripts/do-prechecks.py --fast   # skip tests and the web build
 python3 scripts/do-prechecks.py --list   # show the gate sequence
-python3 scripts/do-prechecks.py --audit  # include pnpm audit (network)
+python3 scripts/do-prechecks.py --audit  # include pnpm and cargo audit (network)
 ```
 
 The gates run whitespace and repository hygiene checks, then the same frontend type-check, lint, tests and build plus Rust formatting, clippy and tests as CI. Formatting is checked, not fixed.
