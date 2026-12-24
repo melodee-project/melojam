@@ -33,7 +33,7 @@
 
 MeloJam is a from-scratch Tauri 2 client for the Melodee Native API. It brings the catalog, artwork, playlists, favorites and listening history into a focused desktop app with native playback, a persistent queue, six theme families in light and dark, and a listener profile and avatar editor (subject to Melodee's interactive-session restriction).
 
-The current package version is **2026.12.2**; changes are recorded in [CHANGELOG.md](CHANGELOG.md), including Melodee API **1.17** alignment, session capability discovery, the profile/avatar editor, notifications and media-key controls. Unreleased work adds opt-in autoplay, tray and mini-player controls, and a move from SQLite to DecentDB with a one-time import. These are verified by automated checks, with live verification status tracked in [docs/VALIDATION.md](docs/VALIDATION.md). It is a working, Linux-tested implementation of the player, not a finished clone of every music-player feature. The [Status and limitations](#status-and-limitations) section spells out what is in place and what is not.
+The current package version is **2026.12.3**; changes are recorded in [CHANGELOG.md](CHANGELOG.md), including Melodee API **1.17** alignment, session capability discovery, the profile/avatar editor, notifications, media-key controls, opt-in autoplay, tray and mini-player controls, and a move from SQLite to DecentDB with a one-time import. These are verified by automated checks, with live verification status tracked in [docs/VALIDATION.md](docs/VALIDATION.md). It is a working, Linux-tested implementation of the player, not a finished clone of every music-player feature. The [Status and limitations](#status-and-limitations) section spells out what is in place and what is not.
 
 ## Features
 
@@ -121,7 +121,7 @@ The current package version is **2026.12.2**; changes are recorded in [CHANGELOG
 
 ## Status and limitations
 
-**Validated on Linux** against a local Melodee stack, using a dedicated non-admin `Player Test` account and a 500-entry playlist built from 500 unique catalog tracks. The original end-to-end run was captured against Native API 1.13.0 during the 0.2.0 development pass. This release pins and requires the **1.17.0** contract; changes including API 1.17 capabilities, the profile/avatar editor, desktop notifications, media-key controls and the dependency refresh are covered by automated checks, while live UI paths were not re-run end-to-end. Native track notifications have a Linux freedesktop backend with cover-art hints verified against the Fedora 45 Cinnamon notification service, and the Linux MPRIS media-control service was verified against the live session bus; macOS and Windows backends are compile-checked but not live-validated on this host. See [docs/VALIDATION.md](docs/VALIDATION.md) for the verification record.
+**Validated on Linux** against a local Melodee stack, using a dedicated non-admin `Player Test` account and a 500-entry playlist built from 500 unique catalog tracks. The original end-to-end run was captured against Native API 1.13.0 during the 0.2.0 development pass. This release pins and requires the **1.17.0** contract; changes including API 1.17 capabilities, the profile/avatar editor, desktop notifications, media-key controls, autoplay, tray and mini-player controls, the DecentDB store and the dependency refresh are covered by automated checks, while live UI paths were not re-run end-to-end. Native track notifications have a Linux freedesktop backend with cover-art hints verified against the Fedora 45 Cinnamon notification service, and the Linux MPRIS media-control service was verified against the live session bus; macOS and Windows backends are compile-checked but not live-validated on this host. See [docs/VALIDATION.md](docs/VALIDATION.md) for the verification record.
 
 | Platform | Status |
 | --- | --- |
@@ -206,7 +206,7 @@ MeloJam stores state under the Tauri application-data directory (on Linux normal
 
 ## Screenshots
 
-These images were captured from a running MeloJam Tauri window on Linux during the 0.2.0 development pass, connected to the local Melodee development stack with a disposable test account. Later unreleased Settings, notification and profile-editor changes are not shown.
+These images were captured from a running MeloJam Tauri window on Linux during the 0.2.0 development pass, connected to the local Melodee development stack with a disposable test account. Later Settings, notification, profile-editor, autoplay and DecentDB changes are not shown.
 
 <p align="center">
   <img src="docs/assets/readme/tour.gif" alt="Animated tour of MeloJam: Home, Now Playing, a 500-song playlist and a smart playlist" width="1000">

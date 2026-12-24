@@ -2674,7 +2674,7 @@ checksum = "7ebb8d8732c6a6df3d8f032a82911cfc747e00efb95cc46e8d0acd5b5b88570c"
 
 [[package]]
 name = "melojam"
-version = "2026.12.2"
+version = "2026.12.3"
 dependencies = [
  "anyhow",
  "base64 0.23.1",

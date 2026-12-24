@@ -10,6 +10,8 @@ versions were not tagged or published.
 
 ## [Unreleased]
 
+## [2026.12.3] - 2026-12-24
+
 ### Added
 - Added **Keep playing** autoplay, off by default. When the final queue entry starts, MeloJam asks Melodee for up to 20 similar tracks and appends them only if that track ends naturally. Explicit skips, cleared queues and repeat modes do not trigger it; failures show a recoverable message and leave playback stopped at the queue end. The toggle lives in the queue drawer and Settings.
 - Added tray playback controls (current track, Play/Pause, Previous, Next) and a compact Mini Player window with cover, title/artist, seek and transport controls, opened from the tray or the player bar. Closing the mini player hides it.
@@ -76,6 +78,7 @@ versions were not tagged or published.
 - Search's all-results and typed-result queries use distinct cache keys, fixing the initial mixed-search render crash.
 - Artwork resizing preserves aspect ratio, and the embedded tray icon asset is validated by the Rust test suite.
 
-[Unreleased]: https://github.com/melodee-project/melojam/compare/v2026.12.2...HEAD
+[Unreleased]: https://github.com/melodee-project/melojam/compare/v2026.12.3...HEAD
+[2026.12.3]: https://github.com/melodee-project/melojam/releases/tag/v2026.12.3
 [2026.12.2]: https://github.com/melodee-project/melojam/releases/tag/v2026.12.2
 [2026.12.1]: https://github.com/melodee-project/melojam/releases/tag/v2026.12.1

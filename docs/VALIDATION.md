@@ -11,7 +11,7 @@ Display: 1440 × 940 window on Linux/X11
 Measured after the review implementation. The 2026-12-18 detailed pass and
 its addenda below remain the historical record.
 
-Application: MeloJam 2026.12.2
+Application: MeloJam 2026.12.3
 
 | Check | Result |
 | --- | --- |
