@@ -156,6 +156,9 @@ pub struct PlayerSnapshot {
     pub error: Option<String>,
     pub can_go_next: bool,
     pub can_go_previous: bool,
+    pub autoplay: bool,
+    pub autoplay_pending: bool,
+    pub autoplay_error: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]

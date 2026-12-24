@@ -2,104 +2,251 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use anyhow::{Context, Result};
-use rusqlite::{params, Connection, OptionalExtension};
-use serde_json::Value;
+use anyhow::{bail, Context, Result};
+use decentdb::{Db, DbConfig, QueryRow, Value};
+use serde_json::Value as JsonValue;
 
+use crate::legacy_sqlite;
 use crate::models::QueuePersisted;
 
 const VOLUME_KEY: &str = "player.volume";
+const IMPORT_MARKER_KEY: &str = "legacy_sqlite_import";
 pub const OUTBOX_MAX_AGE_MILLIS: i64 = 7 * 24 * 60 * 60 * 1000;
+
+/// Forward-only schema migrations. Version 1 is the schema first used by the
+/// DecentDB-backed store; the SQLite schema is imported separately.
+const SCHEMA_MIGRATIONS: &[(i64, &str)] = &[(
+    1,
+    "CREATE TABLE IF NOT EXISTS settings (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS outbox (
+        id TEXT PRIMARY KEY,
+        account_id TEXT NOT NULL DEFAULT '',
+        payload TEXT NOT NULL,
+        created_at INT64 NOT NULL,
+        attempts INT64 NOT NULL DEFAULT 0,
+        next_attempt_at INT64 NOT NULL DEFAULT 0
+    );",
+)];
 
 pub fn backoff_millis(after_attempt: i64) -> i64 {
     let exponent = after_attempt.max(1).saturating_sub(1).min(20);
     (60_000_i64.saturating_mul(1_i64 << exponent)).min(6 * 60 * 60 * 1000)
 }
 
-fn has_column(connection: &Connection, table: &str, column: &str) -> Result<bool> {
-    let mut statement = connection.prepare(&format!("PRAGMA table_info({table})"))?;
-    let names = statement.query_map([], |row| row.get::<_, String>(1))?;
-    for name in names {
-        if name? == column {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
 fn queue_key(account_id: &str) -> String {
     format!("player.queue.{account_id}")
 }
 
+fn text(value: &str) -> Value {
+    Value::Text(value.to_owned())
+}
+
+fn text_cell(row: &QueryRow, index: usize, column: &str) -> Result<String> {
+    match row.values().get(index) {
+        Some(Value::Text(value)) => Ok(value.clone()),
+        _ => bail!("local database column {column} is not text"),
+    }
+}
+
+fn int_cell(row: &QueryRow, index: usize, column: &str) -> Result<i64> {
+    match row.values().get(index) {
+        Some(Value::Int64(value)) => Ok(*value),
+        _ => bail!("local database column {column} is not an integer"),
+    }
+}
+
+/// Run `action` in a transaction, rolling back if it or the commit fails.
+fn in_transaction<T>(database: &Db, action: impl FnOnce(&Db) -> Result<T>) -> Result<T> {
+    database.begin_transaction()?;
+    match action(database) {
+        Ok(value) => {
+            if let Err(error) = database.commit_transaction() {
+                let _ = database.rollback_transaction();
+                return Err(error.into());
+            }
+            Ok(value)
+        }
+        Err(error) => {
+            let _ = database.rollback_transaction();
+            Err(error)
+        }
+    }
+}
+
+fn meta_value(database: &Db, key: &str) -> Result<Option<String>> {
+    let result =
+        database.execute_with_params("SELECT value FROM meta WHERE key = $1", &[text(key)])?;
+    match result.rows().first() {
+        Some(row) => Ok(Some(text_cell(row, 0, "value")?)),
+        None => Ok(None),
+    }
+}
+
+fn set_meta(database: &Db, key: &str, value: &str) -> Result<()> {
+    database.execute_with_params(
+        "INSERT INTO meta (key, value) VALUES ($1, $2)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        &[text(key), text(value)],
+    )?;
+    Ok(())
+}
+
+fn schema_version(database: &Db) -> Result<i64> {
+    match meta_value(database, "schema_version")? {
+        Some(value) => value
+            .parse::<i64>()
+            .with_context(|| format!("invalid local database schema version {value:?}")),
+        None => Ok(0),
+    }
+}
+
+fn apply_schema(database: &Db) -> Result<()> {
+    let current = schema_version(database)?;
+    for (version, sql) in SCHEMA_MIGRATIONS {
+        if *version > current {
+            in_transaction(database, |database| {
+                database.execute_batch(sql)?;
+                set_meta(database, "schema_version", &version.to_string())
+            })?;
+        }
+    }
+    Ok(())
+}
+
+fn count_table(database: &Db, table: &str) -> Result<i64> {
+    let result = database.execute(&format!("SELECT COUNT(*) FROM {table}"))?;
+    let row = result
+        .rows()
+        .first()
+        .with_context(|| format!("counting rows in {table} returned no result"))?;
+    int_cell(row, 0, "count")
+}
+
 pub struct Store {
-    connection: Mutex<Connection>,
+    database: Mutex<Db>,
 }
 
 impl Store {
+    /// Open or create the DecentDB store without importing legacy data.
+    #[cfg(test)]
     pub fn open(path: &Path) -> Result<Self> {
-        let connection = Connection::open(path)
+        let store = Self::open_database(path)?;
+        store.ensure_import_marker("none")?;
+        Ok(store)
+    }
+
+    /// Open or create the DecentDB store and, on first use, import the old
+    /// SQLite database when it exists next to it.
+    pub fn open_with_legacy(path: &Path, legacy_path: &Path) -> Result<Self> {
+        let store = Self::open_database(path)?;
+        store.import_legacy_if_needed(legacy_path)?;
+        Ok(store)
+    }
+
+    fn open_database(path: &Path) -> Result<Self> {
+        let database = Db::open_or_create(path, DbConfig::default())
             .with_context(|| format!("open local database at {}", path.display()))?;
-        connection.execute_batch(
-            "
-            PRAGMA journal_mode = WAL;
-            CREATE TABLE IF NOT EXISTS settings (
-                key TEXT PRIMARY KEY,
-                value TEXT NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS outbox (
-                id TEXT PRIMARY KEY,
-                account_id TEXT NOT NULL DEFAULT '',
-                payload TEXT NOT NULL,
-                created_at INTEGER NOT NULL,
-                attempts INTEGER NOT NULL DEFAULT 0,
-                next_attempt_at INTEGER NOT NULL DEFAULT 0
-            );
-            ",
-        )?;
-        // Forward-compatible migrations for databases created before reports
-        // were scoped to accounts or retried with a due time.
-        if !has_column(&connection, "outbox", "account_id")? {
-            connection.execute(
-                "ALTER TABLE outbox ADD COLUMN account_id TEXT NOT NULL DEFAULT ''",
-                [],
-            )?;
-        }
-        if !has_column(&connection, "outbox", "next_attempt_at")? {
-            connection.execute(
-                "ALTER TABLE outbox ADD COLUMN next_attempt_at INTEGER NOT NULL DEFAULT 0",
-                [],
-            )?;
-        }
+        database
+            .execute(
+                "CREATE TABLE IF NOT EXISTS meta (
+                    key TEXT PRIMARY KEY,
+                    value TEXT NOT NULL
+                )",
+            )
+            .context("create local database metadata table")?;
+        apply_schema(&database)?;
         Ok(Self {
-            connection: Mutex::new(connection),
+            database: Mutex::new(database),
+        })
+    }
+
+    #[cfg(test)]
+    fn ensure_import_marker(&self, value: &str) -> Result<()> {
+        let database = self.database.lock().expect("settings store poisoned");
+        if meta_value(&database, IMPORT_MARKER_KEY)?.is_none() {
+            set_meta(&database, IMPORT_MARKER_KEY, value)?;
+        }
+        Ok(())
+    }
+
+    fn import_legacy_if_needed(&self, legacy_path: &Path) -> Result<()> {
+        let database = self.database.lock().expect("settings store poisoned");
+        if meta_value(&database, IMPORT_MARKER_KEY)?.is_some() {
+            return Ok(());
+        }
+        if !legacy_path.exists() {
+            set_meta(&database, IMPORT_MARKER_KEY, "none")?;
+            return Ok(());
+        }
+
+        let legacy = legacy_sqlite::read(legacy_path)
+            .with_context(|| format!("read legacy database {}", legacy_path.display()))?;
+        in_transaction(&database, |database| {
+            for setting in &legacy.settings {
+                database.execute_with_params(
+                    "INSERT INTO settings (key, value) VALUES ($1, $2)
+                     ON CONFLICT(key) DO NOTHING",
+                    &[text(&setting.key), text(&setting.value)],
+                )?;
+            }
+            for row in &legacy.outbox {
+                database.execute_with_params(
+                    "INSERT INTO outbox (id, account_id, payload, created_at, attempts, next_attempt_at)
+                     VALUES ($1, $2, $3, $4, $5, $6)
+                     ON CONFLICT(id) DO NOTHING",
+                    &[
+                        text(&row.id),
+                        text(&row.account_id),
+                        text(&row.payload),
+                        Value::Int64(row.created_at),
+                        Value::Int64(row.attempts),
+                        Value::Int64(row.next_attempt_at),
+                    ],
+                )?;
+            }
+
+            let settings_count = count_table(database, "settings")?;
+            let outbox_count = count_table(database, "outbox")?;
+            if settings_count != legacy.settings.len() as i64
+                || outbox_count != legacy.outbox.len() as i64
+            {
+                bail!(
+                    "legacy import verification failed: {} settings and {} outbox rows in the legacy database, {settings_count} settings and {outbox_count} outbox rows imported",
+                    legacy.settings.len(),
+                    legacy.outbox.len()
+                );
+            }
+
+            set_meta(database, IMPORT_MARKER_KEY, "complete")
         })
     }
 
     pub fn get_setting(&self, key: &str) -> Result<Option<String>> {
-        let connection = self.connection.lock().expect("settings store poisoned");
-        let mut statement = connection.prepare("SELECT value FROM settings WHERE key = ?1")?;
-        let mut rows = statement.query(params![key])?;
-        if let Some(row) = rows.next()? {
-            let value: String = row.get(0)?;
-            Ok(Some(value))
-        } else {
-            Ok(None)
+        let database = self.database.lock().expect("settings store poisoned");
+        let result = database
+            .execute_with_params("SELECT value FROM settings WHERE key = $1", &[text(key)])?;
+        match result.rows().first() {
+            Some(row) => Ok(Some(text_cell(row, 0, "value")?)),
+            None => Ok(None),
         }
     }
 
     pub fn set_setting(&self, key: &str, value: &str) -> Result<()> {
-        let connection = self.connection.lock().expect("settings store poisoned");
-        connection.execute(
-            "INSERT INTO settings (key, value) VALUES (?1, ?2)
+        let database = self.database.lock().expect("settings store poisoned");
+        database.execute_with_params(
+            "INSERT INTO settings (key, value) VALUES ($1, $2)
              ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            params![key, value],
+            &[text(key), text(value)],
         )?;
         Ok(())
     }
 
     pub fn remove_setting(&self, key: &str) -> Result<()> {
-        let connection = self.connection.lock().expect("settings store poisoned");
-        connection.execute("DELETE FROM settings WHERE key = ?1", params![key])?;
+        let database = self.database.lock().expect("settings store poisoned");
+        database.execute_with_params("DELETE FROM settings WHERE key = $1", &[text(key)])?;
         Ok(())
     }
 
@@ -140,15 +287,22 @@ impl Store {
             .map(|volume| volume.clamp(0.0, 1.0))
     }
 
-    pub fn enqueue_outbox(&self, account_id: &str, id: &str, payload: &Value) -> Result<()> {
-        let connection = self.connection.lock().expect("outbox store poisoned");
+    pub fn enqueue_outbox(&self, account_id: &str, id: &str, payload: &JsonValue) -> Result<()> {
+        let database = self.database.lock().expect("outbox store poisoned");
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_millis() as i64;
-        connection.execute(
-            "INSERT OR IGNORE INTO outbox (id, account_id, payload, created_at, next_attempt_at) VALUES (?1, ?2, ?3, ?4, ?4)",
-            params![id, account_id, payload.to_string(), now],
+        database.execute_with_params(
+            "INSERT INTO outbox (id, account_id, payload, created_at, next_attempt_at)
+             VALUES ($1, $2, $3, $4, $4)
+             ON CONFLICT(id) DO NOTHING",
+            &[
+                text(id),
+                text(account_id),
+                text(&payload.to_string()),
+                Value::Int64(now),
+            ],
         )?;
         Ok(())
     }
@@ -157,60 +311,63 @@ impl Store {
         &self,
         account_id: &str,
         now_millis: i64,
-    ) -> Result<Vec<(String, Value, i64)>> {
-        let connection = self.connection.lock().expect("outbox store poisoned");
-        let mut statement = connection.prepare(
-            "SELECT id, payload, attempts FROM outbox WHERE account_id = ?1 AND next_attempt_at <= ?2 ORDER BY created_at",
+    ) -> Result<Vec<(String, JsonValue, i64)>> {
+        let database = self.database.lock().expect("outbox store poisoned");
+        let result = database.execute_with_params(
+            "SELECT id, payload, attempts FROM outbox
+             WHERE account_id = $1 AND next_attempt_at <= $2
+             ORDER BY created_at",
+            &[text(account_id), Value::Int64(now_millis)],
         )?;
-        let rows = statement.query_map(params![account_id, now_millis], |row| {
-            let id: String = row.get(0)?;
-            let payload: String = row.get(1)?;
-            let attempts: i64 = row.get(2)?;
-            Ok((id, payload, attempts))
-        })?;
-        let mut result = Vec::new();
-        for row in rows {
-            let (id, payload, attempts) = row?;
-            if let Ok(value) = serde_json::from_str::<Value>(&payload) {
-                result.push((id, value, attempts));
+        let mut rows = Vec::new();
+        for row in result.rows() {
+            let id = text_cell(row, 0, "id")?;
+            let payload = text_cell(row, 1, "payload")?;
+            let attempts = int_cell(row, 2, "attempts")?;
+            if let Ok(value) = serde_json::from_str::<JsonValue>(&payload) {
+                rows.push((id, value, attempts));
             }
         }
-        Ok(result)
+        Ok(rows)
     }
 
     pub fn remove_outbox(&self, id: &str) -> Result<()> {
-        let connection = self.connection.lock().expect("outbox store poisoned");
-        connection.execute("DELETE FROM outbox WHERE id = ?1", params![id])?;
+        let database = self.database.lock().expect("outbox store poisoned");
+        database.execute_with_params("DELETE FROM outbox WHERE id = $1", &[text(id)])?;
         Ok(())
     }
 
     pub fn bump_outbox_attempt(&self, id: &str, now_millis: i64) -> Result<()> {
-        let mut connection = self.connection.lock().expect("outbox store poisoned");
-        let transaction = connection.transaction()?;
-        let attempts: Option<i64> = transaction
-            .query_row(
-                "SELECT attempts FROM outbox WHERE id = ?1",
-                params![id],
-                |row| row.get(0),
-            )
-            .optional()?;
-        if let Some(attempts) = attempts {
-            let attempts = attempts.saturating_add(1);
+        let database = self.database.lock().expect("outbox store poisoned");
+        in_transaction(&database, |database| {
+            let result = database
+                .execute_with_params("SELECT attempts FROM outbox WHERE id = $1", &[text(id)])?;
+            let Some(row) = result.rows().first() else {
+                return Ok(());
+            };
+            let attempts = int_cell(row, 0, "attempts")?.saturating_add(1);
             let next_attempt_at = now_millis.saturating_add(backoff_millis(attempts));
-            transaction.execute(
-                "UPDATE outbox SET attempts = ?2, next_attempt_at = ?3 WHERE id = ?1",
-                params![id, attempts, next_attempt_at],
+            database.execute_with_params(
+                "UPDATE outbox SET attempts = $2, next_attempt_at = $3 WHERE id = $1",
+                &[
+                    text(id),
+                    Value::Int64(attempts),
+                    Value::Int64(next_attempt_at),
+                ],
             )?;
-        }
-        transaction.commit()?;
-        Ok(())
+            Ok(())
+        })
     }
 
     /// Remove rows older than the retention window, across all accounts.
     pub fn prune_outbox_expired(&self, now_millis: i64) -> Result<usize> {
-        let connection = self.connection.lock().expect("outbox store poisoned");
+        let database = self.database.lock().expect("outbox store poisoned");
         let cutoff = now_millis.saturating_sub(OUTBOX_MAX_AGE_MILLIS);
-        Ok(connection.execute("DELETE FROM outbox WHERE created_at < ?1", params![cutoff])?)
+        let result = database.execute_with_params(
+            "DELETE FROM outbox WHERE created_at < $1",
+            &[Value::Int64(cutoff)],
+        )?;
+        Ok(result.affected_rows() as usize)
     }
 }
 
@@ -218,9 +375,10 @@ impl Store {
 mod tests {
     use super::{backoff_millis, Store, OUTBOX_MAX_AGE_MILLIS};
     use crate::models::{QueueEntry, QueueTrack, RepeatMode};
-    use rusqlite::{params, Connection};
+    use decentdb::Value;
+    use rusqlite::Connection;
     use serde_json::json;
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
 
     fn queue(account_id: &str) -> crate::models::QueuePersisted {
         crate::models::QueuePersisted {
@@ -251,8 +409,25 @@ mod tests {
         }
     }
 
+    fn temporary_directory() -> PathBuf {
+        let directory =
+            std::env::temp_dir().join(format!("melojam-store-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&directory).unwrap();
+        directory
+    }
+
+    fn set_outbox_time(store: &Store, id: &str, column: &str, value: i64) {
+        let database = store.database.lock().unwrap();
+        database
+            .execute_with_params(
+                &format!("UPDATE outbox SET {column} = $1 WHERE id = $2"),
+                &[Value::Int64(value), Value::Text(id.to_owned())],
+            )
+            .unwrap();
+    }
+
     #[test]
-    fn queue_round_trips_through_sqlite() {
+    fn queue_round_trips_through_decentdb() {
         let store = Store::open(Path::new(":memory:")).unwrap();
         assert!(store.load_queue("account-a").unwrap().is_none());
         let saved = queue("account-a");
@@ -272,6 +447,32 @@ mod tests {
         assert_eq!(loaded.repeat_mode, RepeatMode::All);
         assert!(loaded.shuffle);
         assert_eq!(loaded.queue_revision, 7);
+    }
+
+    #[test]
+    fn settings_and_queues_persist_across_reopen() {
+        let directory = temporary_directory();
+        let path = directory.join("melojam.ddb");
+        {
+            let store = Store::open(&path).unwrap();
+            store.save_volume(0.37).unwrap();
+            store.save_queue(&queue("account-a")).unwrap();
+            store.set_setting("player.queue", "not-scoped").unwrap();
+        }
+        let store = Store::open(&path).unwrap();
+        assert_eq!(store.load_volume(), Some(0.37));
+        assert_eq!(
+            store
+                .load_queue("account-a")
+                .unwrap()
+                .unwrap()
+                .queue_revision,
+            7
+        );
+        store.remove_setting("player.queue").unwrap();
+        assert!(store.get_setting("player.queue").unwrap().is_none());
+        drop(store);
+        std::fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
@@ -334,21 +535,8 @@ mod tests {
         store
             .enqueue_outbox("account-a", "due-later", &payload)
             .unwrap();
-        {
-            let connection = store.connection.lock().unwrap();
-            connection
-                .execute(
-                    "UPDATE outbox SET next_attempt_at = 1000 WHERE id = 'due-now'",
-                    [],
-                )
-                .unwrap();
-            connection
-                .execute(
-                    "UPDATE outbox SET next_attempt_at = 5000 WHERE id = 'due-later'",
-                    [],
-                )
-                .unwrap();
-        }
+        set_outbox_time(&store, "due-now", "next_attempt_at", 1000);
+        set_outbox_time(&store, "due-later", "next_attempt_at", 5000);
         let due = store.list_outbox_due("account-a", 3000).unwrap();
         assert_eq!(due.len(), 1);
         assert_eq!(due[0].0, "due-now");
@@ -380,7 +568,6 @@ mod tests {
     #[test]
     fn prune_outbox_expired_removes_old_rows_across_accounts() {
         let store = Store::open(Path::new(":memory:")).unwrap();
-        let now = crate::player::now_millis();
         let payload = json!({ "eventId": "event-a", "trackId": "track-a" });
         store
             .enqueue_outbox("account-a", "old-a", &payload)
@@ -391,27 +578,22 @@ mod tests {
         store
             .enqueue_outbox("account-b", "fresh-b", &payload)
             .unwrap();
-        {
-            let connection = store.connection.lock().unwrap();
-            connection
-                .execute(
-                    "UPDATE outbox SET created_at = ?1 WHERE id = 'old-a'",
-                    params![now - OUTBOX_MAX_AGE_MILLIS - 1],
-                )
-                .unwrap();
-            connection
-                .execute(
-                    "UPDATE outbox SET created_at = ?1 WHERE id = 'old-b'",
-                    params![now - OUTBOX_MAX_AGE_MILLIS - 1],
-                )
-                .unwrap();
-            connection
-                .execute(
-                    "UPDATE outbox SET created_at = ?1 WHERE id = 'fresh-b'",
-                    params![now],
-                )
-                .unwrap();
-        }
+        // Capture the reference time after the writes: a durable insert can take
+        // more than a millisecond, which would push a due time past `now + 1`.
+        let now = crate::player::now_millis();
+        set_outbox_time(
+            &store,
+            "old-a",
+            "created_at",
+            now - OUTBOX_MAX_AGE_MILLIS - 1,
+        );
+        set_outbox_time(
+            &store,
+            "old-b",
+            "created_at",
+            now - OUTBOX_MAX_AGE_MILLIS - 1,
+        );
+        set_outbox_time(&store, "fresh-b", "created_at", now);
         assert_eq!(store.prune_outbox_expired(now).unwrap(), 2);
         assert!(store
             .list_outbox_due("account-a", now + 1)
@@ -421,46 +603,6 @@ mod tests {
             store.list_outbox_due("account-b", now + 1).unwrap().len(),
             1
         );
-    }
-
-    #[test]
-    fn opens_a_legacy_outbox_and_adds_next_attempt_at() {
-        let path =
-            std::env::temp_dir().join(format!("melojam-outbox-{}.sqlite3", uuid::Uuid::new_v4()));
-        {
-            let connection = Connection::open(&path).unwrap();
-            connection
-                .execute_batch(
-                    "CREATE TABLE outbox (
-                        id TEXT PRIMARY KEY,
-                        account_id TEXT NOT NULL DEFAULT '',
-                        payload TEXT NOT NULL,
-                        created_at INTEGER NOT NULL,
-                        attempts INTEGER NOT NULL DEFAULT 0
-                    );
-                    INSERT INTO outbox (id, account_id, payload, created_at, attempts)
-                    VALUES ('legacy', 'account-a', '{\"eventId\":\"legacy\"}', 1, 0);",
-                )
-                .unwrap();
-        }
-        let store = Store::open(&path).unwrap();
-        let names: Vec<String> = {
-            let connection = store.connection.lock().unwrap();
-            let mut statement = connection.prepare("PRAGMA table_info(outbox)").unwrap();
-            statement
-                .query_map([], |row| row.get::<_, String>(1))
-                .unwrap()
-                .map(|name| name.unwrap())
-                .collect()
-        };
-        assert!(names.iter().any(|name| name == "next_attempt_at"));
-        let due = store.list_outbox_due("account-a", i64::MAX).unwrap();
-        assert_eq!(due.len(), 1);
-        assert_eq!(due[0].0, "legacy");
-        drop(store);
-        let _ = std::fs::remove_file(&path);
-        let _ = std::fs::remove_file(path.with_extension("sqlite3-wal"));
-        let _ = std::fs::remove_file(path.with_extension("sqlite3-shm"));
     }
 
     #[test]
@@ -490,5 +632,146 @@ mod tests {
             .list_outbox_due("account-a", now + 60_000)
             .unwrap()
             .is_empty());
+    }
+
+    fn write_legacy_database(path: &Path, include_account_columns: bool) {
+        let connection = Connection::open(path).unwrap();
+        connection
+            .execute_batch(
+                "CREATE TABLE settings (
+                    key TEXT PRIMARY KEY,
+                    value TEXT NOT NULL
+                );
+                INSERT INTO settings (key, value) VALUES
+                    ('player.volume', '0.6'),
+                    ('player.queue.account-a', '{\"accountId\":\"account-a\",\"entries\":[],\"currentOccurrenceId\":null,\"shuffle\":false,\"repeatMode\":\"off\",\"volume\":0.6,\"shuffleRemaining\":[],\"history\":[],\"queueRevision\":3}');",
+            )
+            .unwrap();
+        if include_account_columns {
+            connection
+                .execute_batch(
+                    "CREATE TABLE outbox (
+                        id TEXT PRIMARY KEY,
+                        account_id TEXT NOT NULL DEFAULT '',
+                        payload TEXT NOT NULL,
+                        created_at INTEGER NOT NULL,
+                        attempts INTEGER NOT NULL DEFAULT 0,
+                        next_attempt_at INTEGER NOT NULL DEFAULT 0
+                    );
+                    INSERT INTO outbox (id, account_id, payload, created_at, attempts, next_attempt_at)
+                    VALUES ('report-a', 'account-a', '{\"eventId\":\"report-a\"}', 10, 2, 3000);",
+                )
+                .unwrap();
+        } else {
+            connection
+                .execute_batch(
+                    "CREATE TABLE outbox (
+                        id TEXT PRIMARY KEY,
+                        payload TEXT NOT NULL,
+                        created_at INTEGER NOT NULL,
+                        attempts INTEGER NOT NULL DEFAULT 0
+                    );
+                    INSERT INTO outbox (id, payload, created_at, attempts)
+                    VALUES ('report-a', '{\"eventId\":\"report-a\"}', 10, 2);",
+                )
+                .unwrap();
+        }
+    }
+
+    #[test]
+    fn imports_the_legacy_sqlite_store_without_touching_it() {
+        let directory = temporary_directory();
+        let legacy_path = directory.join("melojam.sqlite3");
+        write_legacy_database(&legacy_path, true);
+        let before = std::fs::read(&legacy_path).unwrap();
+
+        let store = Store::open_with_legacy(&directory.join("melojam.ddb"), &legacy_path).unwrap();
+        assert_eq!(store.load_volume(), Some(0.6));
+        assert_eq!(
+            store
+                .load_queue("account-a")
+                .unwrap()
+                .unwrap()
+                .queue_revision,
+            3
+        );
+        let due = store.list_outbox_due("account-a", 3000).unwrap();
+        assert_eq!(due.len(), 1);
+        assert_eq!(due[0].0, "report-a");
+        assert_eq!(due[0].2, 2);
+        assert_eq!(std::fs::read(&legacy_path).unwrap(), before);
+
+        drop(store);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn imports_legacy_rows_created_before_account_scoping() {
+        let directory = temporary_directory();
+        let legacy_path = directory.join("melojam.sqlite3");
+        write_legacy_database(&legacy_path, false);
+
+        let store = Store::open_with_legacy(&directory.join("melojam.ddb"), &legacy_path).unwrap();
+        assert_eq!(store.list_outbox_due("", 100).unwrap().len(), 1);
+        assert_eq!(store.list_outbox_due("", 100).unwrap()[0].2, 2);
+        assert!(store.list_outbox_due("account-a", 100).unwrap().is_empty());
+
+        drop(store);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn does_not_import_after_the_store_is_initialised() {
+        let directory = temporary_directory();
+        let path = directory.join("melojam.ddb");
+        Store::open(&path)
+            .unwrap()
+            .set_setting("keep", "yes")
+            .unwrap();
+
+        let legacy_path = directory.join("melojam.sqlite3");
+        write_legacy_database(&legacy_path, true);
+        let store = Store::open_with_legacy(&path, &legacy_path).unwrap();
+        assert_eq!(store.get_setting("keep").unwrap().as_deref(), Some("yes"));
+        assert_eq!(store.load_volume(), None);
+        assert!(store
+            .list_outbox_due("account-a", i64::MAX)
+            .unwrap()
+            .is_empty());
+
+        drop(store);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn a_failed_import_rolls_back_and_leaves_the_legacy_file() {
+        let directory = temporary_directory();
+        let path = directory.join("melojam.ddb");
+        let legacy_path = directory.join("melojam.sqlite3");
+        {
+            let store = Store::open(&path).unwrap();
+            store.set_setting("keep", "yes").unwrap();
+            // Simulate a store whose import never completed.
+            let database = store.database.lock().unwrap();
+            database
+                .execute("DELETE FROM meta WHERE key = 'legacy_sqlite_import'")
+                .unwrap();
+        }
+        write_legacy_database(&legacy_path, true);
+        let before = std::fs::read(&legacy_path).unwrap();
+
+        assert!(Store::open_with_legacy(&path, &legacy_path).is_err());
+
+        let store = Store::open(&path).unwrap();
+        assert_eq!(store.get_setting("keep").unwrap().as_deref(), Some("yes"));
+        assert!(store.get_setting("player.volume").unwrap().is_none());
+        assert!(store
+            .list_outbox_due("account-a", i64::MAX)
+            .unwrap()
+            .is_empty());
+        assert_eq!(std::fs::read(&legacy_path).unwrap(), before);
+
+        drop(store);
+        std::fs::remove_dir_all(directory).unwrap();
     }
 }

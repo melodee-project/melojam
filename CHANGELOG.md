@@ -10,13 +10,19 @@ versions were not tagged or published.
 
 ## [Unreleased]
 
+## [2026.12.3] - 2026-12-24
+
 ### Added
+- Added **Keep playing** autoplay, off by default. When the final queue entry starts, MeloJam asks Melodee for up to 20 similar tracks and appends them only if that track ends naturally. Explicit skips, cleared queues and repeat modes do not trigger it; failures show a recoverable message and leave playback stopped at the queue end. The toggle lives in the queue drawer and Settings.
+- Added tray playback controls (current track, Play/Pause, Previous, Next) and a compact Mini Player window with cover, title/artist, seek and transport controls, opened from the tray or the player bar. Closing the mini player hides it.
 - Added Dependabot version updates for Cargo, npm/pnpm and GitHub Actions, and a scheduled dependency-audit workflow that runs `pnpm audit` and `cargo audit`; the opt-in local audit gate now runs both audits as well.
 
 ### Changed
+- Local settings, queues and the play-report outbox now use the embedded DecentDB rather than SQLite. Existing `melojam.sqlite3` data is imported once on first launch; the old file is left untouched and is no longer written. Settings → About identifies the DecentDB store, shows the DecentDB crate version in use, and explains that one-time import. The build now requires Rust 1.100.1 and a C/C++/libclang toolchain, and the Linux, macOS and Windows prerequisites and CI/release installations were updated accordingly.
 - Grouped controls in Settings, playlist tools, ratings, feedback and notifications now use native grouping elements, and icon-only status indicators expose accessible roles.
 - Artwork cache pruning now runs after every 64 cached images and at most once every ten minutes, instead of scanning the cache after every cached image.
 - Release builds now verify the tag against the manifest version and changelog, run the full pre-push gates before bundling, pin GitHub Actions to commit SHAs except the Rust toolchain, and record build-provenance attestations for the unsigned bundles.
+- Refreshed direct dependencies to their latest releases: `lucide-react` 1.96, `zustand` 5.1.1, `@vitejs/plugin-react` 6.4, and `zbus` 6.8 on Linux (migrated from the removed blocking API to `zbus::block_on`), plus lockfile updates for `thiserror`, `siphasher`, `cargo-platform`, `pxfm`, `zune-core` and `zune-jpeg`.
 
 ### Fixed
 - Session restore now treats only an actual HTTP 401 as an expired sign-in; a server error whose message merely contains "401" no longer deletes the stored credential, and the frontend signs out from the response status instead of matching message text.
@@ -72,6 +78,7 @@ versions were not tagged or published.
 - Search's all-results and typed-result queries use distinct cache keys, fixing the initial mixed-search render crash.
 - Artwork resizing preserves aspect ratio, and the embedded tray icon asset is validated by the Rust test suite.
 
-[Unreleased]: https://github.com/melodee-project/melojam/compare/v2026.12.2...HEAD
+[Unreleased]: https://github.com/melodee-project/melojam/compare/v2026.12.3...HEAD
+[2026.12.3]: https://github.com/melodee-project/melojam/releases/tag/v2026.12.3
 [2026.12.2]: https://github.com/melodee-project/melojam/releases/tag/v2026.12.2
 [2026.12.1]: https://github.com/melodee-project/melojam/releases/tag/v2026.12.1

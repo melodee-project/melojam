@@ -2,6 +2,6 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Default desktop capabilities for the MeloJam window.",
-  "windows": ["main"],
+  "windows": ["main", "mini-player"],
   "permissions": ["core:default"]
 }

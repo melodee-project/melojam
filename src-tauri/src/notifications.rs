@@ -265,8 +265,8 @@ impl NotificationService {
 mod platform {
     use super::*;
     use std::collections::HashMap;
-    use zbus::blocking::Connection;
-    use zbus::zvariant::Value;
+    use zbus::Connection;
+    use zbus::Variant;
 
     const DESTINATION: &str = "org.freedesktop.Notifications";
     const OBJECT_PATH: &str = "/org/freedesktop/Notifications";
@@ -281,6 +281,24 @@ mod platform {
             Self {
                 connection: Mutex::new(None),
             }
+        }
+
+        fn connection_for(&self) -> Result<Connection, String> {
+            if let Some(connection) = self
+                .connection
+                .lock()
+                .map_err(|_| "Notification connection lock was poisoned.".to_owned())?
+                .clone()
+            {
+                return Ok(connection);
+            }
+            let connection = connect()?;
+            *self
+                .connection
+                .lock()
+                .map_err(|_| "Notification connection lock was poisoned.".to_owned())? =
+                Some(connection.clone());
+            Ok(connection)
         }
     }
 
@@ -305,7 +323,7 @@ mod platform {
         hints
     }
 
-    fn send_once(
+    async fn send_once(
         connection: &Connection,
         payload: &NotificationPayload,
         include_artwork: bool,
@@ -316,9 +334,9 @@ mod platform {
             .and_then(file_uri)
             .unwrap_or_else(|| "audio-x-generic".to_owned());
         let hint_pairs = hint_pairs(payload, include_artwork);
-        let hints: HashMap<&str, Value<'_>> = hint_pairs
+        let hints: HashMap<&str, Variant<'_>> = hint_pairs
             .iter()
-            .map(|(key, value)| (*key, Value::from(value.as_str())))
+            .map(|(key, value)| (*key, Variant::from(value.as_str())))
             .collect();
         let actions: Vec<&str> = Vec::new();
         let body = (
@@ -339,20 +357,21 @@ mod platform {
                 "Notify",
                 &body,
             )
+            .await
             .map_err(|error| format!("Could not send the desktop notification: {error}"))?;
         Ok(())
     }
 
-    fn deliver_on_connection(
+    async fn deliver_on_connection(
         connection: &Connection,
         payload: &NotificationPayload,
     ) -> Result<(), String> {
-        match send_once(connection, payload, true) {
+        match send_once(connection, payload, true).await {
             Ok(()) => Ok(()),
             Err(error) if payload.artwork_path.is_some() => {
                 // A daemon that rejects the image hint still gets the metadata
                 // notification with the app icon.
-                if send_once(connection, payload, false).is_ok() {
+                if send_once(connection, payload, false).await.is_ok() {
                     Ok(())
                 } else {
                     Err(error)
@@ -362,32 +381,32 @@ mod platform {
         }
     }
 
+    fn connect() -> Result<Connection, String> {
+        zbus::block_on(Connection::session()).map_err(|error| {
+            format!("Could not connect to the desktop notification service: {error}")
+        })
+    }
+
     impl NotificationSender for PlatformNotificationSender {
         fn send(&self, payload: &NotificationPayload) -> Result<(), String> {
-            let mut guard = self
-                .connection
-                .lock()
-                .map_err(|_| "Notification connection lock was poisoned.".to_owned())?;
-            if guard.is_none() {
-                *guard = Some(Connection::session().map_err(|error| {
-                    format!("Could not connect to the desktop notification service: {error}")
-                })?);
-            }
-            let first = deliver_on_connection(
-                guard.as_ref().expect("connection was just initialized"),
-                payload,
-            );
+            let connection = self.connection_for()?;
+            let first = zbus::block_on(deliver_on_connection(&connection, payload));
             if first.is_ok() {
                 return Ok(());
             }
             // The long-lived session connection may have gone away (for example
             // after a desktop session restart). Reconnect once before giving up.
-            *guard = None;
-            let connection = Connection::session().map_err(|error| {
-                format!("Could not connect to the desktop notification service: {error}")
-            })?;
-            let result = deliver_on_connection(&connection, payload);
-            *guard = Some(connection);
+            *self
+                .connection
+                .lock()
+                .map_err(|_| "Notification connection lock was poisoned.".to_owned())? = None;
+            let connection = connect()?;
+            let result = zbus::block_on(deliver_on_connection(&connection, payload));
+            *self
+                .connection
+                .lock()
+                .map_err(|_| "Notification connection lock was poisoned.".to_owned())? =
+                Some(connection);
             result
         }
     }

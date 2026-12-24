@@ -17,6 +17,7 @@ type PlayerStore = {
   setVolume: (volume: number) => Promise<void>;
   setShuffle: (shuffle: boolean) => Promise<void>;
   setRepeat: (mode: RepeatMode) => Promise<void>;
+  setAutoplay: (enabled: boolean) => Promise<void>;
   playIndex: (index: number) => Promise<void>;
   removeEntry: (occurrenceId: string) => Promise<void>;
   moveEntry: (occurrenceId: string, offset: number) => Promise<void>;
@@ -90,6 +91,7 @@ export const usePlayerStore = create<PlayerStore>((set) => ({
   setVolume: (volume) => runCommand(() => playerCommands.setVolume(volume)),
   setShuffle: (shuffle) => runCommand(() => playerCommands.setShuffle(shuffle)),
   setRepeat: (mode) => runCommand(() => playerCommands.setRepeat(mode)),
+  setAutoplay: (enabled) => runCommand(() => playerCommands.setAutoplay(enabled), "Autoplay"),
   playIndex: (index) => runCommand(() => playerCommands.playIndex(index)),
 
   removeEntry: async (occurrenceId) => {

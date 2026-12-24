@@ -135,6 +135,8 @@ export const playerCommands = {
   setVolume: (volume: number) => invoke<PlayerSnapshot>("player_set_volume", { volume }),
   setShuffle: (shuffle: boolean) => invoke<PlayerSnapshot>("player_set_shuffle", { shuffle }),
   setRepeat: (repeatMode: RepeatMode) => invoke<PlayerSnapshot>("player_set_repeat", { repeatMode }),
+  setAutoplay: (enabled: boolean) => invoke<PlayerSnapshot>("player_set_autoplay", { enabled }),
+  showMiniPlayer: () => invoke<void>("show_mini_player"),
 };
 
 export const auth = {
@@ -147,6 +149,10 @@ export const auth = {
   sessionInfo: () => invoke<SessionInfo | null>("session_info"),
   lastConfig: () => invoke<ServerConfig | null>("last_server_config"),
   openExternal: (url: string) => invoke<void>("open_external", { url }),
+};
+
+export const appInfo = {
+  decentDbVersion: () => invoke<string>("decentdb_version"),
 };
 
 export const media = {

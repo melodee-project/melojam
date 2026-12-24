@@ -70,7 +70,7 @@ export PKG_CONFIG_PATH="/home/steven/.local/share/melodee-player-deps/pkgconfig:
 cargo build --manifest-path src-tauri/Cargo.toml
 ```
 
-The binary links against the distribution's runtime libraries, which were already installed. This workaround is specific to this machine. On a normal development machine, install the platform prerequisites listed in the README and use the standard commands without the override.
+The binary links against the distribution's runtime libraries, which were already installed. DecentDB also compiles its PostgreSQL parser with a C/C++ compiler and Clang's libclang; Clang 23 was already available on this host, and the README lists the packages for other machines. This workaround is specific to this machine. On a normal development machine, install the platform prerequisites listed in the README and use the standard commands without the override.
 
 The `tauri` and `test:rust` package scripts use `scripts/tauri.mjs` and `scripts/cargo.mjs`; both prepend the local dependency tree to `PKG_CONFIG_PATH` when it exists. That is why the documented `pnpm tauri dev`, `pnpm tauri build` and `pnpm test:rust` commands work in this environment without exporting the variable by hand. Direct Cargo commands still need the export above.
 
@@ -104,7 +104,7 @@ python3 scripts/do-prechecks.py --list   # show the gate sequence
 python3 scripts/do-prechecks.py --audit  # also run pnpm and cargo audit (network)
 ```
 
-The script requires Python 3.9+, Git, Node 24+, pnpm 12+ and Rust 1.92+. It
+The script requires Python 3.9+, Git, Node 24+, pnpm 12+ and Rust 1.100.1+. It
 checks that `node_modules` is installed, then runs whitespace and repository
 hygiene checks, the frontend type-check, Biome lint, Vitest suite and web
 production build, and Rust formatting, clippy and tests. Checks stop at the
@@ -177,12 +177,18 @@ do not add its origins to the production policy.
   position and retries a bounded number of times. Rodio has no device-change
   notification; a device that keeps delivering silence is not detected.
 
+## Autoplay
+
+- **Setting.** `player.autoplay` in the DecentDB settings table stores `true` or `false`; it defaults to off and is changed with the `player_set_autoplay` command. The snapshot exposes `autoplay`, `autoplayPending` and `autoplayError` for the queue and Settings UI.
+- **Trigger.** `schedule_autoplay` runs when a track starts loading (and after queue or repeat changes) and asks `GET /api/v1/playback/autoplay?limit=20&seed=<trackId>` only when autoplay is on, repeat is off, and `select_next_preview` finds no next entry. A request is identified by the current generation and occurrence. Candidates are held in `PlayerState`, filtered against every track already in the queue, and never appended before the final entry ends.
+- **Commit.** `handle_natural_end` appends candidates only after `select_next` finds no next entry for a natural finish. Explicit `Next`, cleared queues, repeat-one/repeat-all and turning autoplay off never append. Appended entries are ordinary `QueueEntry` occurrences; shuffle receives them through `shuffle_remaining`, and queue persistence, history and play reports work unchanged. A failed or empty request records a message and leaves the queue stopped; it is not retried in a loop.
+
 ## Desktop notifications
 
-- **Settings and commands.** `notifications.settings` in the SQLite settings table stores `{ enabled, mode }` (defaults: disabled, `backgroundOnly`). Tauri commands are `notification_settings_get`, `notification_settings_set` and `notification_send_test` (accepts the current `QueueTrack` so the test notification includes its cached artwork).
+- **Settings and commands.** `notifications.settings` in the DecentDB settings table stores `{ enabled, mode }` (defaults: disabled, `backgroundOnly`). Tauri commands are `notification_settings_get`, `notification_settings_set` and `notification_send_test` (accepts the current `QueueTrack` so the test notification includes its cached artwork).
 - **Playback trigger.** `AudioWorker` emits `AudioEvent::Started { generation }` only after a new track is accepted and playing; `PlayerService` forwards it to `NotificationService::notify_track_started`. Pause/resume/seek do not emit `Started`; prefetch does not play; session restore does not start playback; repeat-one replays the same occurrence and is deduplicated by occurrence id.
 - **Artwork.** `ArtService::notification_artwork_path` resolves the release cover first, then track artwork, caching a 512 px JPEG in the account artwork cache. The notification service waits up to 1.5 s for artwork, falling back to the app icon so playback and notifications are never blocked. Next-track prefetch warms the artwork cache.
-- **Linux.** `notifications.rs` uses a persistent `zbus` blocking session connection and calls freedesktop `org.freedesktop.Notifications.Notify` directly. The body carries the staged `notifications/melojam-notification.png` app icon (a `file://` URI) plus a distinct `image-path` hint pointing at the cached cover file URI when artwork exists. Cinnamon 6.8.7 on Fedora 45 supports `image-path`/`image-data` and displays the large image alongside the app icon even though its `GetCapabilities()` response omits `body-images`; do not gate artwork on capabilities. If a daemon rejects the image hint the sender retries without it; connection loss reconnects once.
+- **Linux.** `notifications.rs` uses a persistent `zbus` 6 session connection driven with `zbus::block_on` and calls freedesktop `org.freedesktop.Notifications.Notify` directly. The body carries the staged `notifications/melojam-notification.png` app icon (a `file://` URI) plus a distinct `image-path` hint pointing at the cached cover file URI when artwork exists. Cinnamon 6.8.7 on Fedora 45 supports `image-path`/`image-data` and displays the large image alongside the app icon even though its `GetCapabilities()` response omits `body-images`; do not gate artwork on capabilities. If a daemon rejects the image hint the sender retries without it; connection loss reconnects once.
 - **macOS and Windows.** The non-Linux backend uses `notify-rust` directly with `image_path` for artwork. macOS sets the application identifier (or Terminal in development); Windows sets the app id only for installed builds because development builds display a development identity. Both platforms rely on OS notification permission/Do Not Disturb settings. These paths are compile-checked on this host (Windows cross-check passes) but live delivery/artwork still needs validation on macOS and Windows.
 - **Sandboxed Linux.** AppImage uses the session notification service directly. Future Flatpak/Snap packaging may hide host artwork paths and will need an `image-data` or portal fallback.
 
@@ -195,13 +201,20 @@ do not add its origins to the production policy.
 - **Caveats.** Souvlaki's Linux MPRIS implementation advertises `CanGoNext`/`CanGoPrevious` as true and does not expose `LoopStatus`; dynamic enablement and repeat-mode reporting would require a direct zbus MPRIS interface if needed later. macOS requires verifying `souvlaki`'s MediaPlayer handlers against Tauri's application delegate/event loop on a real Mac, and Windows media keys/overlay need validation with an installed build. Media-session startup failure is logged and non-fatal.
 - **Keyboard fallback.** `src/lib/mediaKeys.ts` maps `MediaPlayPause`, `MediaTrackNext`, `MediaTrackPrevious`/`MediaPreviousTrack` and `MediaStop` for focused-window keyboard events in `PlayerBar.tsx`.
 
+## Tray and mini-player
+
+- **Tray.** `TrayController` owns the dynamic menu items and deduplicates labels before updating them on the main thread from the player state listener. Play/Pause, Previous and Next call the same `PlayerService` methods as the app; Show, Mini Player and Quit remain available. If the tray cannot be created, the app keeps running and logs a warning.
+- **Mini Player window.** `show_mini_player` creates a single `mini-player` Tauri window at `mini.html` (a separate Vite entry) and focuses it when it already exists. The window uses the same `player:state` subscription, player commands and theme tokens as the main window. Its Close button hides it; quitting from the tray exits the app. The `mini-player` label is included in the default Tauri capability so it can listen for events and invoke app commands.
+
 ## Where local state lives
 
 The Tauri app stores state under the platform application data directory (on Linux normally below `~/.local/share/dev.melojam.player/`):
 
-- `melojam.sqlite3` – server profile reference, queue snapshot, per-account play outbox, scoped cache/account identifiers.
+- `melojam.ddb` – server profile reference, queue snapshot, per-account play outbox, scoped cache/account identifiers. The pre-DecentDB `melojam.sqlite3` is read once and imported on the first launch, then left untouched as a backup.
 - `playback-cache/audio/` – downloaded tracks, pruned to 2 GiB.
 - `artwork-cache/<account-hash>/` – resized artwork and avatars, also clearable from Settings.
 - `notifications/melojam-notification.png` – local app mark passed to freedesktop notifications as `app_icon`.
+
+The DecentDB store keeps `meta` (schema version and import marker), `settings` (including the per-account queue JSON and autoplay setting) and `outbox`. On first use, when the `legacy_sqlite_import` marker is absent and `melojam.sqlite3` exists, the old file and its WAL/SHM sidecars are copied to a private temporary snapshot, read there, copied into DecentDB in one transaction, and verified by row count before the marker is committed. The original SQLite file is never opened for writing or deleted. After the marker is set it is not read again. The `rusqlite` dependency is retained only for this read-only legacy reader. DecentDB and its PostgreSQL parser need Rust 1.100.1 and a C/C++/libclang toolchain to build; the generated bundles do not require those tools at runtime.
 
 Credentials are not in these files. The bearer token is in the OS credential store under service `dev.melojam.player`.

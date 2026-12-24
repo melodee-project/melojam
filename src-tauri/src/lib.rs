@@ -1,16 +1,17 @@
 mod api;
 mod art;
+mod legacy_sqlite;
 mod media_session;
 mod models;
 mod notifications;
 mod player;
 mod store;
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
-use tauri::menu::MenuBuilder;
-use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Manager, State};
+use tauri::menu::{MenuBuilder, MenuItem};
+use tauri::tray::{TrayIcon, TrayIconBuilder};
+use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
 use crate::api::{decode_avatar_upload, probe_server as probe_server_impl, SessionStore};
 use crate::art::ArtService;
@@ -42,49 +43,209 @@ fn show_main_window(app: &AppHandle) {
     }
 }
 
-fn setup_system_tray(app: &AppHandle) -> Result<(), String> {
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct TrayLabels {
+    title: String,
+    play_pause: &'static str,
+    play_enabled: bool,
+    previous_enabled: bool,
+    next_enabled: bool,
+}
+
+fn tray_labels(snapshot: &PlayerSnapshot) -> TrayLabels {
+    let title = match &snapshot.current_track {
+        Some(track) => {
+            let artist = track
+                .artist_name
+                .as_deref()
+                .or(track.release_artist_name.as_deref());
+            let text = match artist {
+                Some(artist) => format!("{} — {artist}", track.title),
+                None => track.title.clone(),
+            };
+            let mut characters = text.chars();
+            let truncated: String = characters.by_ref().take(56).collect();
+            if characters.next().is_some() {
+                format!("{truncated}…")
+            } else {
+                truncated
+            }
+        }
+        None => "Nothing playing".to_owned(),
+    };
+    let has_track = snapshot.current_track.is_some();
+    TrayLabels {
+        title,
+        play_pause: if snapshot.is_playing { "Pause" } else { "Play" },
+        play_enabled: has_track,
+        previous_enabled: has_track && snapshot.can_go_previous,
+        next_enabled: has_track && snapshot.can_go_next,
+    }
+}
+
+struct TrayController {
+    app: AppHandle,
+    _tray: TrayIcon<tauri::Wry>,
+    title: MenuItem<tauri::Wry>,
+    play_pause: MenuItem<tauri::Wry>,
+    previous: MenuItem<tauri::Wry>,
+    next: MenuItem<tauri::Wry>,
+    last: Mutex<Option<TrayLabels>>,
+}
+
+impl TrayController {
+    fn update(&self, snapshot: &PlayerSnapshot) {
+        let labels = tray_labels(snapshot);
+        {
+            let Ok(mut last) = self.last.lock() else {
+                return;
+            };
+            if last.as_ref() == Some(&labels) {
+                return;
+            }
+            *last = Some(labels.clone());
+        }
+        let title = self.title.clone();
+        let play_pause = self.play_pause.clone();
+        let previous = self.previous.clone();
+        let next = self.next.clone();
+        let _ = self.app.run_on_main_thread(move || {
+            let _ = title.set_text(&labels.title);
+            let _ = play_pause.set_text(labels.play_pause);
+            let _ = play_pause.set_enabled(labels.play_enabled);
+            let _ = previous.set_enabled(labels.previous_enabled);
+            let _ = next.set_enabled(labels.next_enabled);
+        });
+    }
+}
+
+fn show_mini_player_window(app: &AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window("mini-player") {
+        window.show().map_err(|error| error.to_string())?;
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+        return Ok(());
+    }
+    let window = WebviewWindowBuilder::new(app, "mini-player", WebviewUrl::App("mini.html".into()))
+        .title("MeloJam Mini Player")
+        .inner_size(380.0, 156.0)
+        .resizable(false)
+        .maximizable(false)
+        .minimizable(false)
+        .build()
+        .map_err(|error| format!("the mini player window could not be created: {error}"))?;
+    let app_handle = app.clone();
+    window.on_window_event(move |event| {
+        if let WindowEvent::CloseRequested { api, .. } = event {
+            api.prevent_close();
+            if let Some(window) = app_handle.get_webview_window("mini-player") {
+                let _ = window.hide();
+            }
+        }
+    });
+    let _ = window.show();
+    let _ = window.set_focus();
+    Ok(())
+}
+
+fn setup_system_tray(app: &AppHandle) -> Result<Arc<TrayController>, String> {
     let decoded = image::load_from_memory(TRAY_ICON_PNG)
         .map_err(|error| format!("the embedded tray icon could not be decoded: {error}"))?;
     let rgba = decoded.into_rgba8();
     let (width, height) = rgba.dimensions();
     let tray_icon = tauri::image::Image::new_owned(rgba.into_raw(), width, height);
+
+    let title = MenuItem::with_id(app, "tray-title", "Nothing playing", false, None::<&str>)
+        .map_err(|error| format!("the tray title could not be created: {error}"))?;
+    let play_pause = MenuItem::with_id(app, "tray-play-pause", "Play", false, None::<&str>)
+        .map_err(|error| format!("the tray play control could not be created: {error}"))?;
+    let previous = MenuItem::with_id(app, "tray-previous", "Previous", false, None::<&str>)
+        .map_err(|error| format!("the tray previous control could not be created: {error}"))?;
+    let next = MenuItem::with_id(app, "tray-next", "Next", false, None::<&str>)
+        .map_err(|error| format!("the tray next control could not be created: {error}"))?;
+
     let menu = MenuBuilder::new(app)
+        .item(&title)
+        .item(&play_pause)
+        .item(&previous)
+        .item(&next)
+        .separator()
         .text("tray-show", "Show MeloJam")
+        .text("tray-mini", "Mini Player")
         .separator()
         .text("tray-quit", "Quit MeloJam")
         .build()
         .map_err(|error| format!("the tray menu could not be created: {error}"))?;
-    TrayIconBuilder::with_id("melojam-tray")
+    let tray = TrayIconBuilder::with_id("melojam-tray")
         .icon(tray_icon)
         .menu(&menu)
         .tooltip("MeloJam")
         .on_menu_event(|app, event| match event.id().as_ref() {
             "tray-show" => show_main_window(app),
+            "tray-mini" => {
+                if let Err(error) = show_mini_player_window(app) {
+                    eprintln!("warning: {error}");
+                }
+            }
+            "tray-play-pause" | "tray-previous" | "tray-next" => {
+                let player = app.state::<Arc<Runtime>>().player.clone();
+                let command = event.id().as_ref().to_owned();
+                tauri::async_runtime::spawn(async move {
+                    let result: Result<PlayerSnapshot, String> = match command.as_str() {
+                        "tray-play-pause" => player.toggle().await,
+                        "tray-previous" => player.previous().await,
+                        "tray-next" => player.next().await,
+                        _ => return,
+                    };
+                    if let Err(error) = result {
+                        eprintln!("warning: tray playback command failed: {error}");
+                    }
+                });
+            }
             "tray-quit" => app.exit(0),
             _ => {}
         })
         .build(app)
         .map_err(|error| format!("the tray icon could not be created: {error}"))?;
-    Ok(())
+
+    Ok(Arc::new(TrayController {
+        app: app.clone(),
+        _tray: tray,
+        title,
+        play_pause,
+        previous,
+        next,
+        last: Mutex::new(None),
+    }))
 }
 
-fn start_system_tray(app: &AppHandle) {
+fn start_system_tray(app: &AppHandle) -> Option<Arc<TrayController>> {
     #[cfg(target_os = "linux")]
     {
         // libappindicator is loaded dynamically. If the desktop lacks it, keep the
         // app usable and surface the missing-tray condition in the log.
         match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| setup_system_tray(app))) {
-            Ok(Ok(())) => {}
-            Ok(Err(error)) => eprintln!("warning: could not create the system tray icon: {error}"),
-            Err(_) => eprintln!(
-                "warning: the system tray is unavailable on this desktop; continuing without it."
-            ),
+            Ok(Ok(tray)) => Some(tray),
+            Ok(Err(error)) => {
+                eprintln!("warning: could not create the system tray icon: {error}");
+                None
+            }
+            Err(_) => {
+                eprintln!(
+                    "warning: the system tray is unavailable on this desktop; continuing without it."
+                );
+                None
+            }
         }
     }
     #[cfg(not(target_os = "linux"))]
     {
-        if let Err(error) = setup_system_tray(app) {
-            eprintln!("warning: could not create the system tray icon: {error}");
+        match setup_system_tray(app) {
+            Ok(tray) => Some(tray),
+            Err(error) => {
+                eprintln!("warning: could not create the system tray icon: {error}");
+                None
+            }
         }
     }
 }
@@ -367,13 +528,34 @@ async fn player_set_repeat(
     state.player.set_repeat(repeat_mode).await
 }
 
+#[tauri::command]
+async fn player_set_autoplay(
+    state: State<'_, Arc<Runtime>>,
+    enabled: bool,
+) -> Result<PlayerSnapshot, String> {
+    state.player.set_autoplay(enabled).await
+}
+
+#[tauri::command]
+fn show_mini_player(app: AppHandle) -> Result<(), String> {
+    show_mini_player_window(&app)
+}
+
+#[tauri::command]
+fn decentdb_version() -> &'static str {
+    decentdb::version()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data_dir)?;
-            let store = Arc::new(Store::open(&data_dir.join("melojam.sqlite3"))?);
+            let store = Arc::new(Store::open_with_legacy(
+                &data_dir.join("melojam.ddb"),
+                &data_dir.join("melojam.sqlite3"),
+            )?);
             let session = Arc::new(SessionStore::new(store.clone()));
             let art = Arc::new(ArtService::new(
                 session.clone(),
@@ -394,6 +576,7 @@ pub fn run() {
                 Some(app.handle().clone()),
                 Some(notifications.clone()),
             );
+            let tray_player = player.clone();
             let media_app = app.handle().clone();
             let media_player = player.clone();
             let media_command_handler = Arc::new(move |command: MediaCommand| {
@@ -449,7 +632,16 @@ pub fn run() {
                 notifications,
                 player,
             }));
-            start_system_tray(app.handle());
+            if let Some(tray) = start_system_tray(app.handle()) {
+                let tray_for_listener = tray.clone();
+                tray_player.attach_state_listener(Arc::new(move |snapshot| {
+                    tray_for_listener.update(snapshot);
+                }));
+                tauri::async_runtime::spawn(async move {
+                    let snapshot = tray_player.snapshot().await;
+                    tray.update(&snapshot);
+                });
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -488,6 +680,9 @@ pub fn run() {
             player_set_volume,
             player_set_shuffle,
             player_set_repeat,
+            player_set_autoplay,
+            show_mini_player,
+            decentdb_version,
         ])
         .run(tauri::generate_context!())
         .expect("error while running MeloJam");
@@ -495,7 +690,70 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::TRAY_ICON_PNG;
+    use super::{tray_labels, TRAY_ICON_PNG};
+    use crate::models::{PlayerSnapshot, QueueTrack, RepeatMode};
+
+    fn snapshot(
+        track: Option<&str>,
+        is_playing: bool,
+        can_next: bool,
+        can_previous: bool,
+    ) -> PlayerSnapshot {
+        PlayerSnapshot {
+            status: if is_playing { "playing" } else { "paused" }.to_owned(),
+            is_playing,
+            current_occurrence_id: track.map(|_| "occurrence".to_owned()),
+            current_track: track.map(|title| QueueTrack {
+                id: "track".to_owned(),
+                title: title.to_owned(),
+                artist_id: None,
+                artist_name: Some("An artist".to_owned()),
+                release_artist_id: None,
+                release_artist_name: None,
+                release_id: None,
+                release_title: None,
+                release_year: None,
+                duration_ms: Some(100_000),
+                available: Some(true),
+            }),
+            queue_revision: 1,
+            queue_length: usize::from(track.is_some()),
+            queue_position: track.map(|_| 0),
+            shuffle: false,
+            repeat_mode: RepeatMode::Off,
+            volume: 0.8,
+            position_ms: 0,
+            duration_ms: track.map(|_| 100_000),
+            error: None,
+            can_go_next: can_next,
+            can_go_previous: can_previous,
+            autoplay: false,
+            autoplay_pending: false,
+            autoplay_error: None,
+        }
+    }
+
+    #[test]
+    fn tray_labels_follow_playback_state() {
+        let idle = tray_labels(&snapshot(None, false, false, false));
+        assert_eq!(idle.title, "Nothing playing");
+        assert_eq!(idle.play_pause, "Play");
+        assert!(!idle.play_enabled);
+        assert!(!idle.next_enabled);
+        assert!(!idle.previous_enabled);
+
+        let playing = tray_labels(&snapshot(Some("A song"), true, true, false));
+        assert_eq!(playing.title, "A song — An artist");
+        assert_eq!(playing.play_pause, "Pause");
+        assert!(playing.play_enabled);
+        assert!(playing.next_enabled);
+        assert!(!playing.previous_enabled);
+
+        let long = "A song title that is much longer than the tray can show";
+        let truncated = tray_labels(&snapshot(Some(long), false, false, false));
+        assert!(truncated.title.ends_with('…'));
+        assert!(truncated.title.chars().count() <= 57);
+    }
 
     #[test]
     fn embedded_tray_icon_is_a_transparent_64px_png() {

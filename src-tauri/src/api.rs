@@ -4,13 +4,15 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use base64::Engine as _;
 use reqwest::{Client, Method, StatusCode};
+use serde::Deserialize;
 use serde_json::{json, Value};
 use thiserror::Error;
 use url::Url;
 
 use crate::models::{
     AccountSummary, ApiResponse, DeviceCodeRequest, DeviceCodeResponse, DevicePollResult,
-    DevicePrompt, DeviceTokenResponse, ServerCapabilities, ServerConfig, ServerProbe, SessionInfo,
+    DevicePrompt, DeviceTokenResponse, QueueTrack, ServerCapabilities, ServerConfig, ServerProbe,
+    SessionInfo,
 };
 use crate::store::Store;
 
@@ -615,6 +617,31 @@ impl SessionStore {
         crate::models::parse_json(result.data)
     }
 
+    /// Ask the server for automatic continuation candidates for the end of a
+    /// queue. The endpoint is deliberately only used for natural queue end.
+    pub async fn fetch_autoplay(&self, seed: &str, limit: u32) -> Result<Vec<QueueTrack>, String> {
+        let seed: String = url::form_urlencoded::byte_serialize(seed.as_bytes()).collect();
+        let result = self
+            .api_request(
+                "GET",
+                &format!("/api/v1/playback/autoplay?limit={limit}&seed={seed}"),
+                None,
+                None,
+            )
+            .await?;
+        if result.status == StatusCode::UNAUTHORIZED.as_u16() {
+            return Err(ApiError::Unauthorized.into());
+        }
+        if result.status != 200 {
+            return Err(format!(
+                "Autoplay request failed with HTTP {}.",
+                result.status
+            ));
+        }
+        let page: AutoplayPage = crate::models::parse_json(result.data)?;
+        Ok(page.items)
+    }
+
     pub async fn flush_outbox(&self) {
         let Some(session) = self.active() else {
             return;
@@ -876,6 +903,13 @@ fn delete_token(base_url: &str) -> Result<(), String> {
         Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
         Err(error) => Err(format!("Could not remove the OS credential: {error}")),
     }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AutoplayPage {
+    #[serde(default)]
+    items: Vec<QueueTrack>,
 }
 
 fn validate_api_path(method: &str, path: &str) -> Result<(), String> {

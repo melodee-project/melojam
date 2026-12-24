@@ -36,6 +36,9 @@ const snapshot = {
   error: null,
   canGoNext: false,
   canGoPrevious: false,
+  autoplay: false,
+  autoplayPending: false,
+  autoplayError: null,
 };
 
 describe("PlayerBar now playing toggle", () => {

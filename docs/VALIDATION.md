@@ -11,23 +11,25 @@ Display: 1440 × 940 window on Linux/X11
 Measured after the review implementation. The 2026-12-18 detailed pass and
 its addenda below remain the historical record.
 
-Application: MeloJam 2026.12.2
+Application: MeloJam 2026.12.3
 
 | Check | Result |
 | --- | --- |
 | `pnpm typecheck` | Passed |
 | `pnpm lint` (Biome 2.6.12) | Passed |
-| `pnpm test:web` (Vitest) | **71 passed** across 20 files |
+| `pnpm test:web` (Vitest) | **75 passed** across 22 files |
 | `pnpm build` | Passed; production web bundle written to `dist/` |
 | `cargo fmt --check` | Passed |
 | `cargo clippy --all-targets -- -D warnings` | Passed |
-| `cargo test` (Rust core) | **66 passed, 2 ignored** |
+| `cargo test` (Rust core) | **77 passed, 2 ignored** |
 | `python3 scripts/do-prechecks.py` | All 10 gates passed |
-| `python3 scripts/do-prechecks.py --audit` | All 12 gates passed; `pnpm audit` found no known vulnerabilities; `cargo audit` reported three unmaintained-crate warnings (RUSTSEC-2026-0370, -0371 and -0372) with no fixed upgrade, and no vulnerabilities |
+| `python3 scripts/do-prechecks.py --audit` | Not rerun after adding DecentDB; the earlier review pass found no pnpm or Cargo vulnerabilities and three unmaintained-crate warnings (RUSTSEC-2026-0370, -0371 and -0372) |
 | `actionlint .github/workflows/*.yml` | Passed |
-| `cargo check --target x86_64-pc-windows-gnu` | Passed |
-| Live HMR under the development CSP | Observed: onboarding loaded and a temporary text edit updated in the running window (edit reverted) |
+| `cargo check --target x86_64-pc-windows-gnu` | Not run for this change set; the Windows CI job installs LLVM for DecentDB |
+| Live HMR under the development CSP | Not rerun for this change set |
 | Audio-device-loss and signed-in packaged CSP smoke | Not run; the local Melodee stack did not answer |
+
+> **DecentDB, autoplay and tray/mini-player addendum (2026-12-24):** Local state now uses DecentDB, with a one-time snapshot-based import of the legacy SQLite file. The new storage tests cover persistent reopen, account scoping, outbox retry/prune behavior, read-only preservation of the legacy file, pre-scoping outbox rows, import rollback, duplicate import prevention and an uncheckpointed SQLite WAL. New Rust tests cover autoplay eligibility, natural-end-only appending, candidate filtering and shuffle; frontend tests cover the queue-drawer toggle/status and the mini-player component. `pnpm typecheck`, `pnpm lint`, `pnpm test:web` (**75 passed** across 22 files), `pnpm build` (including `mini.html`), Rust formatting, clippy, `cargo test` (**77 passed, 2 ignored**), actionlint and all ten pre-push gates passed. The new tray controls, mini-player window and autoplay requests were not exercised against a live desktop session or the local Melodee stack; macOS and Windows runtime behavior, packaging with the DecentDB native toolchain, and the audit gates were also not rerun.
 
 > **Media controls addendum:** native media-key support is implemented through `souvlaki` 0.9: MPRIS on Linux, MediaPlayer/Now Playing on macOS and SMTC on Windows. Player snapshots publish title, artist, album, duration, playback state/position, volume/shuffle where supported and cached cover artwork; OS Play/Pause, Next, Previous, Stop and Seek commands route back into `PlayerService`. On **Fedora Linux 45 Cinnamon 6.8.7**, the ignored integration test `media_session::tests::exposes_mpris_service_and_receives_media_commands` ran successfully against the live session bus: it registered `org.mpris.MediaPlayer2.melojam-test-<pid>`, served `PlayPause` and `Next`, and returned metadata through `org.freedesktop.DBus.Properties.Get`. Automated checks passed: `pnpm typecheck`, `pnpm test:web` (**65 passed**, including media-key mapping), `pnpm build`, `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` (**36 passed, 2 ignored** — including media snapshot/command mapping), `cargo check --target x86_64-pc-windows-gnu`, and `python3 scripts/do-prechecks.py`. Live hardware-key testing on the Cinnamon desktop, macOS Now Playing/Control Center and Windows SMTC was not performed in this automated environment.
 

@@ -4,6 +4,7 @@ import {
   Check,
   HardDrive,
   Info,
+  ListMusic,
   LoaderCircle,
   LogOut,
   Monitor,
@@ -18,8 +19,9 @@ import { Avatar } from "../components/Avatar";
 import { NotificationSettings } from "../components/NotificationSettings";
 import { ProfileEditor } from "../components/ProfileEditor";
 import { useAccountStore } from "../lib/account";
-import { errorMessage, media } from "../lib/api";
+import { appInfo, errorMessage, media } from "../lib/api";
 import { clearMediaMemoryCache } from "../lib/mediaCache";
+import { usePlayerStore } from "../lib/playerStore";
 import { resolveMode, THEMES, useAppearanceStore } from "../lib/theme";
 import { notify } from "../lib/toast";
 import type { ModePreference, SessionInfo } from "../lib/types";
@@ -41,13 +43,22 @@ export function SettingsPage({ session, onSignOut }: Props) {
   const account = useAccountStore((state) => state.account);
   const [clearing, setClearing] = useState(false);
   const [appVersion, setAppVersion] = useState(__APP_VERSION__);
+  const [decentDbVersion, setDecentDbVersion] = useState<string | null>(null);
   const resolvedMode = resolveMode(appearance.mode);
+  const snapshot = usePlayerStore((state) => state.snapshot);
+  const setAutoplay = usePlayerStore((state) => state.setAutoplay);
 
   useEffect(() => {
     let active = true;
     getVersion()
       .then((version) => {
         if (active && version) setAppVersion(version);
+      })
+      .catch(() => undefined);
+    appInfo
+      .decentDbVersion()
+      .then((version) => {
+        if (active && version) setDecentDbVersion(version);
       })
       .catch(() => undefined);
     return () => {
@@ -200,6 +211,44 @@ export function SettingsPage({ session, onSignOut }: Props) {
         <section className="settings-card settings-card--wide">
           <header className="settings-card__header">
             <div>
+              <span className="eyebrow eyebrow--muted">Playback</span>
+              <h2>
+                <ListMusic size={21} /> Autoplay
+              </h2>
+            </div>
+          </header>
+          <p className="settings-card__lead">
+            When the queue finishes, let Melodee suggest similar tracks to keep the music going. Autoplay only
+            requests new tracks as the last song starts, and never interrupts an explicit skip or a cleared
+            queue.
+          </p>
+          <div className="setting-row">
+            <div>
+              <strong>Keep playing</strong>
+              <span>Continue with similar tracks when the queue ends.</span>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={snapshot?.autoplay ?? false}
+              aria-label="Keep playing similar tracks after the queue"
+              className={`switch ${snapshot?.autoplay ? "is-on" : ""}`}
+              disabled={!snapshot}
+              onClick={() => void setAutoplay(!snapshot?.autoplay)}
+            >
+              <span />
+            </button>
+          </div>
+          {snapshot?.autoplay && snapshot.autoplayError ? (
+            <p className="settings-card__note" role="status">
+              {snapshot.autoplayError}
+            </p>
+          ) : null}
+        </section>
+
+        <section className="settings-card settings-card--wide">
+          <header className="settings-card__header">
+            <div>
               <span className="eyebrow eyebrow--muted">Desktop</span>
               <h2>
                 <Bell size={21} /> Notifications
@@ -298,6 +347,10 @@ export function SettingsPage({ session, onSignOut }: Props) {
               <dd>MeloJam {appVersion}</dd>
             </div>
             <div>
+              <dt>Local database</dt>
+              <dd>{decentDbVersion ? `DecentDB ${decentDbVersion}` : "DecentDB"}</dd>
+            </div>
+            <div>
               <dt>Server</dt>
               <dd>{session.serverUrl}</dd>
             </div>
@@ -320,6 +373,11 @@ export function SettingsPage({ session, onSignOut }: Props) {
               </dd>
             </div>
           </dl>
+          <p className="settings-card__note">
+            MeloJam stores its settings, playback queue and retryable play-report outbox locally in DecentDB,
+            an embedded relational database written in Rust. On the first launch after upgrading from SQLite,
+            the old melojam.sqlite3 data is imported once and the original file is kept as a backup.
+          </p>
           <button type="button" className="button button--quiet button--danger-quiet" onClick={onSignOut}>
             <LogOut size={16} /> Sign out of Melodee
           </button>

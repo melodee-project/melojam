@@ -16,6 +16,7 @@ export function QueueDrawer({ onClose }: Props) {
   const removeEntry = usePlayerStore((state) => state.removeEntry);
   const moveEntry = usePlayerStore((state) => state.moveEntry);
   const clear = usePlayerStore((state) => state.clear);
+  const setAutoplay = usePlayerStore((state) => state.setAutoplay);
 
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
@@ -58,6 +59,32 @@ export function QueueDrawer({ onClose }: Props) {
             </button>
           </div>
         </header>
+
+        <div className="queue-autoplay">
+          <div className="queue-autoplay__copy">
+            <strong>Keep playing</strong>
+            <span>Continue with similar tracks when the queue ends.</span>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={snapshot?.autoplay ?? false}
+            aria-label="Keep playing similar tracks after the queue"
+            className={`switch ${snapshot?.autoplay ? "is-on" : ""}`}
+            disabled={!snapshot}
+            onClick={() => void setAutoplay(!snapshot?.autoplay)}
+          >
+            <span />
+          </button>
+        </div>
+        {snapshot?.autoplay && (snapshot.autoplayPending || snapshot.autoplayError) ? (
+          <p
+            className={`queue-autoplay__status ${snapshot.autoplayError ? "is-error" : ""}`}
+            role={snapshot.autoplayError ? "alert" : "status"}
+          >
+            {snapshot.autoplayError ?? "Looking for more tracks…"}
+          </p>
+        ) : null}
 
         {entries.length === 0 ? (
           <div className="empty-state empty-state--compact">
