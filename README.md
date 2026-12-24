@@ -67,7 +67,7 @@ The current package version is **2026.12.2**; changes are recorded in [CHANGELOG
 - Space toggles playback when focus is not in a form control.
 - Automatic next-track transitions use a prefetched next track. This is not advertised as sample-accurate gapless playback.
 - Playback failures (unavailable media, no audio device, network loss) surface as visible, recoverable errors instead of a silent dead player.
-- Completed and skipped listening events go through a durable, account-scoped outbox to `POST /api/v1/plays`; Melodee's qualification policy decides what enters history.
+- Completed and skipped listening events go through a durable, account-scoped outbox to `POST /api/v1/plays`, retried with exponential backoff and kept for seven days; retries are triggered when further reports are queued. Melodee's qualification policy decides what enters history.
 - Rate, like or dislike the current track from the expanded Now Playing view. Track rows expose the same controls in their actions menu, wherever the row appears.
 
 ### Media keys and desktop controls

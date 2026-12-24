@@ -1,6 +1,6 @@
 use std::fs;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use base64::Engine as _;
 use reqwest::{Client, Method, StatusCode};
@@ -12,7 +12,7 @@ use crate::models::{
     AccountSummary, ApiResponse, DeviceCodeRequest, DeviceCodeResponse, DevicePollResult,
     DevicePrompt, DeviceTokenResponse, ServerCapabilities, ServerConfig, ServerProbe, SessionInfo,
 };
-use crate::store::{Store, OUTBOX_MAX_ATTEMPTS};
+use crate::store::Store;
 
 pub const REQUIRED_SCOPES: [&str; 5] = [
     "catalog.read",
@@ -636,10 +636,12 @@ impl SessionStore {
         let Ok(_guard) = self.outbox_flush_lock.try_lock() else {
             return;
         };
-        let _ = self
-            .store
-            .prune_outbox(&session.account.id, OUTBOX_MAX_ATTEMPTS);
-        let Ok(items) = self.store.list_outbox(&session.account.id) else {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as i64;
+        let _ = self.store.prune_outbox_expired(now);
+        let Ok(items) = self.store.list_outbox_due(&session.account.id, now) else {
             return;
         };
         for (id, payload, _attempts) in items {
@@ -664,9 +666,8 @@ impl SessionStore {
                     let _ = self.store.remove_outbox(&id);
                 }
                 _ => {
-                    // Store::bump_outbox_attempt removes the row once it reaches
-                    // the retry ceiling instead of retaining it indefinitely.
-                    let _ = self.store.bump_outbox_attempt(&id);
+                    // Retry with backoff; retention is age-based.
+                    let _ = self.store.bump_outbox_attempt(&id, now);
                 }
             }
         }
