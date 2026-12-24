@@ -268,6 +268,50 @@ struct PlayerState {
     account_id: Option<String>,
 }
 
+impl PlayerState {
+    fn take_outgoing(&mut self) -> Option<(ActiveAttempt, i64)> {
+        self.attempt
+            .take()
+            .map(|attempt| (attempt, self.position_ms))
+    }
+
+    fn begin_load(&mut self, occurrence_id: String, duration_ms: Option<i64>) -> u64 {
+        self.current = Some(occurrence_id);
+        self.shuffle_remaining
+            .retain(|id| self.current.as_deref() != Some(id.as_str()));
+        self.status = "loading".to_owned();
+        self.is_playing = false;
+        self.audio_loaded = false;
+        self.position_ms = 0;
+        self.duration_ms = duration_ms;
+        self.error = None;
+        self.attempt = None;
+        self.generation = self.generation.wrapping_add(1);
+        self.generation
+    }
+
+    fn reset_to_idle(&mut self) {
+        self.current = None;
+        self.status = "idle".to_owned();
+        self.is_playing = false;
+        self.audio_loaded = false;
+        self.position_ms = 0;
+        self.duration_ms = None;
+        self.error = None;
+        self.attempt = None;
+        self.generation = self.generation.wrapping_add(1);
+        self.queue_revision = self.queue_revision.wrapping_add(1);
+    }
+
+    fn finish_ended(&mut self) {
+        self.status = "ended".to_owned();
+        self.is_playing = false;
+        self.audio_loaded = false;
+        self.attempt = None;
+        self.generation = self.generation.wrapping_add(1);
+    }
+}
+
 struct PlayerInner {
     state: Mutex<PlayerState>,
     session: Arc<SessionStore>,
@@ -303,9 +347,9 @@ pub struct PlayerService {
 }
 
 impl PlayerService {
-    /// Headless constructor used by tests and callers that do not have a Tauri
-    /// app handle. Production setup uses `with_app` so player state can be emitted.
-    #[allow(dead_code)]
+    /// Test-only headless constructor. Production setup uses `with_app` so player
+    /// state can be emitted.
+    #[cfg(test)]
     pub fn new(store: Arc<Store>, session: Arc<SessionStore>, cache_dir: PathBuf) -> Self {
         Self::with_app(store, session, cache_dir, None, None)
     }
@@ -466,26 +510,15 @@ impl PlayerService {
             if state.account_id.as_deref() == Some(account_id) {
                 return;
             }
-            let next_revision = state.queue_revision.wrapping_add(1);
-
             // Wipe every trace of the previous account's in-memory queue before
             // attaching the restored account's queue.
             state.queue.clear();
-            state.current = None;
             state.history.clear();
             state.shuffle_remaining.clear();
             state.shuffle = false;
             state.repeat_mode = RepeatMode::Off;
-            state.status = "idle".to_owned();
-            state.is_playing = false;
-            state.audio_loaded = false;
-            state.position_ms = 0;
-            state.duration_ms = None;
-            state.error = None;
-            state.attempt = None;
-            state.generation = state.generation.wrapping_add(1);
-            state.queue_revision = next_revision;
             state.account_id = Some(account_id.to_owned());
+            state.reset_to_idle();
 
             if let Some(saved) = loaded {
                 let entries = saved.entries;
@@ -516,7 +549,7 @@ impl PlayerService {
                 state.current = current;
                 state.shuffle_remaining = shuffle_remaining;
                 state.history = history;
-                state.queue_revision = next_revision.max(saved.queue_revision);
+                state.queue_revision = state.queue_revision.max(saved.queue_revision);
                 state.duration_ms = current_entry(&state).and_then(|entry| entry.track.duration_ms);
                 state.status = if state.current.is_some() {
                     "stopped".to_owned()
@@ -541,25 +574,20 @@ impl PlayerService {
         let inner = self.inner.clone();
         let (outgoing, played_ms, snapshot) = {
             let mut state = inner.state.lock().await;
-            let outgoing = state.attempt.take();
-            let played_ms = state.position_ms;
+            let outgoing = state.take_outgoing();
+            let played_ms = outgoing.as_ref().map_or(0, |(_, played)| *played);
             state.queue.clear();
-            state.current = None;
             state.history.clear();
             state.shuffle_remaining.clear();
             state.shuffle = false;
             state.repeat_mode = RepeatMode::Off;
-            state.status = "idle".to_owned();
-            state.is_playing = false;
-            state.audio_loaded = false;
-            state.position_ms = 0;
-            state.duration_ms = None;
-            state.error = None;
-            state.attempt = None;
-            state.generation = state.generation.wrapping_add(1);
-            state.queue_revision = state.queue_revision.wrapping_add(1);
             state.account_id = None;
-            (outgoing, played_ms, snapshot_from(&state))
+            state.reset_to_idle();
+            (
+                outgoing.map(|(attempt, _)| attempt),
+                played_ms,
+                snapshot_from(&state),
+            )
         };
         let _ = inner.commands.send(AudioCommand::Stop);
         inner.emit(&snapshot);
@@ -610,21 +638,17 @@ impl PlayerService {
         if let Some(shuffle) = requested_shuffle {
             state.shuffle = shuffle;
         }
-        let outgoing = state.attempt.take();
-        let played_ms = state.position_ms;
+        let outgoing = state.take_outgoing();
+        let played_ms = outgoing.as_ref().map_or(0, |(_, played)| *played);
         state.queue = std::mem::take(&mut entries);
-        state.current = Some(start_id.clone());
         state.history.clear();
-        state.attempt = None;
-        state.status = "loading".to_owned();
-        state.is_playing = false;
-        state.audio_loaded = false;
-        state.position_ms = 0;
-        state.error = None;
-        state.duration_ms = current_entry(&state).and_then(|entry| entry.track.duration_ms);
-        state.generation = state.generation.wrapping_add(1);
+        let duration = state
+            .queue
+            .iter()
+            .find(|entry| entry.occurrence_id == start_id)
+            .and_then(|entry| entry.track.duration_ms);
+        let generation = state.begin_load(start_id.clone(), duration);
         state.queue_revision = state.queue_revision.wrapping_add(1);
-        let generation = state.generation;
         state.shuffle_remaining = match shuffled {
             Some((_, remaining)) => remaining,
             None if state.shuffle => shuffled_queue_ids(&state.queue, &start_id),
@@ -634,7 +658,7 @@ impl PlayerService {
         drop(state);
         let _ = inner.store.save_queue(&persisted);
         let _ = inner.commands.send(AudioCommand::Stop);
-        if let Some(attempt) = outgoing {
+        if let Some((attempt, _)) = outgoing {
             report_attempt(&inner, attempt, played_ms, "skipped");
         }
         spawn_load(inner.clone(), generation, start_id);
@@ -754,26 +778,17 @@ impl PlayerService {
     pub async fn clear_queue(&self) -> Result<PlayerSnapshot, String> {
         let inner = self.inner.clone();
         let mut state = inner.state.lock().await;
-        let outgoing = state.attempt.take();
-        let played_ms = state.position_ms;
+        let outgoing = state.take_outgoing();
+        let played_ms = outgoing.as_ref().map_or(0, |(_, played)| *played);
         state.queue.clear();
-        state.current = None;
         state.history.clear();
         state.shuffle_remaining.clear();
-        state.status = "idle".to_owned();
-        state.is_playing = false;
-        state.audio_loaded = false;
-        state.position_ms = 0;
-        state.duration_ms = None;
-        state.error = None;
-        state.attempt = None;
-        state.generation = state.generation.wrapping_add(1);
-        state.queue_revision = state.queue_revision.wrapping_add(1);
+        state.reset_to_idle();
         let persisted = persisted_from(&state);
         drop(state);
         let _ = inner.commands.send(AudioCommand::Stop);
         let _ = inner.store.save_queue(&persisted);
-        if let Some(attempt) = outgoing {
+        if let Some((attempt, _)) = outgoing {
             report_attempt(&inner, attempt, played_ms, "interrupted");
         }
         Ok(snapshot_of(&inner).await)
@@ -797,28 +812,18 @@ impl PlayerService {
             }
             return Ok(self.snapshot().await);
         }
-        let outgoing = state.attempt.take();
-        let played_ms = state.position_ms;
+        let outgoing = state.take_outgoing();
+        let played_ms = outgoing.as_ref().map_or(0, |(_, played)| *played);
         if let Some(current) = state.current.clone() {
             push_history(&mut state, current);
         }
-        state.shuffle_remaining.retain(|id| id != &target_id);
-        state.current = Some(target_id.clone());
-        state.status = "loading".to_owned();
-        state.is_playing = false;
-        state.audio_loaded = false;
-        state.position_ms = 0;
-        state.duration_ms = duration;
-        state.error = None;
-        state.attempt = None;
-        state.generation = state.generation.wrapping_add(1);
+        let generation = state.begin_load(target_id.clone(), duration);
         state.queue_revision = state.queue_revision.wrapping_add(1);
-        let generation = state.generation;
         let persisted = persisted_from(&state);
         drop(state);
         let _ = inner.commands.send(AudioCommand::Stop);
         let _ = inner.store.save_queue(&persisted);
-        if let Some(attempt) = outgoing {
+        if let Some((attempt, _)) = outgoing {
             report_attempt(&inner, attempt, played_ms, "skipped");
         }
         spawn_load(inner.clone(), generation, target_id);
@@ -840,25 +845,20 @@ impl PlayerService {
             return Ok(snapshot_from(&state));
         }
         let target_id = target.expect("checked above");
-        let outgoing = state.attempt.take();
-        let played_ms = state.position_ms;
-        state.shuffle_remaining.retain(|id| id != &target_id);
-        state.current = Some(target_id.clone());
-        state.status = "loading".to_owned();
-        state.is_playing = false;
-        state.audio_loaded = false;
-        state.position_ms = 0;
-        state.duration_ms = current_entry(&state).and_then(|entry| entry.track.duration_ms);
-        state.error = None;
-        state.attempt = None;
-        state.generation = state.generation.wrapping_add(1);
+        let outgoing = state.take_outgoing();
+        let played_ms = outgoing.as_ref().map_or(0, |(_, played)| *played);
+        let duration = state
+            .queue
+            .iter()
+            .find(|entry| entry.occurrence_id == target_id)
+            .and_then(|entry| entry.track.duration_ms);
+        let generation = state.begin_load(target_id.clone(), duration);
         state.queue_revision = state.queue_revision.wrapping_add(1);
-        let generation = state.generation;
         let persisted = persisted_from(&state);
         drop(state);
         let _ = inner.commands.send(AudioCommand::Stop);
         let _ = inner.store.save_queue(&persisted);
-        if let Some(attempt) = outgoing {
+        if let Some((attempt, _)) = outgoing {
             report_attempt(&inner, attempt, played_ms, "skipped");
         }
         spawn_load(inner.clone(), generation, target_id);
@@ -872,40 +872,31 @@ impl PlayerService {
             return Ok(snapshot_from(&state));
         }
         let target = select_next(&mut state, false);
-        let outgoing = state.attempt.take();
-        let played_ms = state.position_ms;
+        let outgoing = state.take_outgoing();
+        let played_ms = outgoing.as_ref().map_or(0, |(_, played)| *played);
         let Some(target_id) = target else {
-            state.status = "ended".to_owned();
-            state.is_playing = false;
-            state.audio_loaded = false;
-            state.generation = state.generation.wrapping_add(1);
-            state.attempt = None;
+            state.finish_ended();
             let persisted = persisted_from(&state);
             drop(state);
             let _ = inner.commands.send(AudioCommand::Stop);
             let _ = inner.store.save_queue(&persisted);
-            if let Some(attempt) = outgoing {
+            if let Some((attempt, _)) = outgoing {
                 report_attempt(&inner, attempt, played_ms, "skipped");
             }
             return Ok(snapshot_of(&inner).await);
         };
-        state.shuffle_remaining.retain(|id| id != &target_id);
-        state.current = Some(target_id.clone());
-        state.status = "loading".to_owned();
-        state.is_playing = false;
-        state.audio_loaded = false;
-        state.position_ms = 0;
-        state.duration_ms = current_entry(&state).and_then(|entry| entry.track.duration_ms);
-        state.error = None;
-        state.attempt = None;
-        state.generation = state.generation.wrapping_add(1);
+        let duration = state
+            .queue
+            .iter()
+            .find(|entry| entry.occurrence_id == target_id)
+            .and_then(|entry| entry.track.duration_ms);
+        let generation = state.begin_load(target_id.clone(), duration);
         state.queue_revision = state.queue_revision.wrapping_add(1);
-        let generation = state.generation;
         let persisted = persisted_from(&state);
         drop(state);
         let _ = inner.commands.send(AudioCommand::Stop);
         let _ = inner.store.save_queue(&persisted);
-        if let Some(attempt) = outgoing {
+        if let Some((attempt, _)) = outgoing {
             report_attempt(&inner, attempt, played_ms, "skipped");
         }
         spawn_load(inner.clone(), generation, target_id);
@@ -935,20 +926,15 @@ impl PlayerService {
         let Some(current_id) = state.current.clone() else {
             return Ok(snapshot_from(&state));
         };
-        let outgoing = state.attempt.take();
-        let played_ms = state.position_ms;
-        state.status = "loading".to_owned();
-        state.is_playing = false;
-        state.audio_loaded = false;
-        state.position_ms = 0;
-        state.error = None;
-        state.generation = state.generation.wrapping_add(1);
-        let generation = state.generation;
+        let outgoing = state.take_outgoing();
+        let played_ms = outgoing.as_ref().map_or(0, |(_, played)| *played);
+        let duration = state.duration_ms;
+        let generation = state.begin_load(current_id.clone(), duration);
         let persisted = persisted_from(&state);
         drop(state);
         let _ = inner.commands.send(AudioCommand::Stop);
         let _ = inner.store.save_queue(&persisted);
-        if let Some(attempt) = outgoing {
+        if let Some((attempt, _)) = outgoing {
             report_attempt(&inner, attempt, played_ms, "interrupted");
         }
         spawn_load(inner.clone(), generation, current_id);
@@ -1522,31 +1508,23 @@ async fn handle_natural_end(inner: &Arc<PlayerInner>, generation: u64) {
         if state.generation != generation || state.current.is_none() {
             return;
         }
-        let outgoing = state.attempt.take();
         let played_ms = state
             .duration_ms
             .unwrap_or(state.position_ms)
             .max(state.position_ms);
+        let outgoing = state.take_outgoing().map(|(attempt, _)| attempt);
         let target = select_next(&mut state, true);
         let next = if let Some(target_id) = target {
-            state.shuffle_remaining.retain(|id| id != &target_id);
-            state.current = Some(target_id.clone());
-            state.status = "loading".to_owned();
-            state.is_playing = false;
-            state.audio_loaded = false;
-            state.position_ms = 0;
-            state.duration_ms = current_entry(&state).and_then(|entry| entry.track.duration_ms);
-            state.error = None;
-            state.attempt = None;
-            state.generation = state.generation.wrapping_add(1);
+            let duration = state
+                .queue
+                .iter()
+                .find(|entry| entry.occurrence_id == target_id)
+                .and_then(|entry| entry.track.duration_ms);
+            let generation = state.begin_load(target_id.clone(), duration);
             state.queue_revision = state.queue_revision.wrapping_add(1);
-            Some((state.generation, target_id))
+            Some((generation, target_id))
         } else {
-            state.status = "ended".to_owned();
-            state.is_playing = false;
-            state.audio_loaded = false;
-            state.generation = state.generation.wrapping_add(1);
-            state.attempt = None;
+            state.finish_ended();
             state.position_ms = played_ms;
             None
         };
@@ -1896,6 +1874,58 @@ mod tests {
         }
     }
 
+    struct TestPlayer {
+        player: PlayerService,
+        store: Arc<Store>,
+        cache: PathBuf,
+    }
+
+    impl Drop for TestPlayer {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.cache);
+        }
+    }
+
+    fn test_player() -> TestPlayer {
+        let store = Arc::new(Store::open(Path::new(":memory:")).unwrap());
+        let session = Arc::new(SessionStore::new(store.clone()));
+        let cache = std::env::temp_dir().join(format!("melojam-player-{}", Uuid::new_v4()));
+        let player = PlayerService::new(store.clone(), session, cache.clone());
+        TestPlayer {
+            player,
+            store,
+            cache,
+        }
+    }
+
+    fn tracks(ids: &[&str]) -> Vec<QueueTrack> {
+        ids.iter().map(|id| entry(id).track).collect()
+    }
+
+    fn occurrence_for(queue: &PlayerQueue, track_id: &str) -> String {
+        queue
+            .entries
+            .iter()
+            .find(|entry| entry.track.id == track_id)
+            .unwrap_or_else(|| panic!("missing track {track_id}"))
+            .occurrence_id
+            .clone()
+    }
+
+    fn queue_persisted(account_id: &str, ids: &[&str], current: Option<&str>) -> QueuePersisted {
+        QueuePersisted {
+            account_id: Some(account_id.to_owned()),
+            entries: ids.iter().map(|id| entry(id)).collect(),
+            current_occurrence_id: current.map(str::to_owned),
+            shuffle: false,
+            repeat_mode: RepeatMode::Off,
+            volume: 0.8,
+            shuffle_remaining: Vec::new(),
+            history: Vec::new(),
+            queue_revision: 1,
+        }
+    }
+
     fn state(ids: &[&str], current: &str) -> PlayerState {
         PlayerState {
             queue: ids.iter().map(|id| entry(id)).collect(),
@@ -2063,5 +2093,251 @@ mod tests {
         let mut sorted_original = original;
         sorted_original.sort();
         assert_eq!(ids, sorted_original);
+    }
+
+    #[tokio::test]
+    async fn play_tracks_clamps_the_start_index_and_builds_shuffle_remaining() {
+        let env = test_player();
+        env.player
+            .play_tracks(PlayTracksRequest {
+                tracks: tracks(&["a", "b", "c"]),
+                start_index: 99,
+                shuffle: None,
+            })
+            .await
+            .unwrap();
+        let queue = env.player.queue().await;
+        let current = queue.current_occurrence_id.clone().unwrap();
+        let current_track = queue
+            .entries
+            .iter()
+            .find(|entry| entry.occurrence_id == current)
+            .unwrap();
+        assert_eq!(current_track.track.id, "track-c");
+
+        env.player
+            .play_tracks(PlayTracksRequest {
+                tracks: tracks(&["a", "b", "c"]),
+                start_index: 0,
+                shuffle: Some(true),
+            })
+            .await
+            .unwrap();
+        let state = env.player.inner.state.lock().await;
+        assert!(state.shuffle);
+        let current = state.current.clone().unwrap();
+        assert_eq!(state.shuffle_remaining.len(), 2);
+        assert!(!state.shuffle_remaining.contains(&current));
+    }
+
+    #[tokio::test]
+    async fn enqueue_next_inserts_after_current_and_respects_shuffle() {
+        let env = test_player();
+        env.player
+            .play_tracks(PlayTracksRequest {
+                tracks: tracks(&["a", "b", "c"]),
+                start_index: 0,
+                shuffle: None,
+            })
+            .await
+            .unwrap();
+        let queue = env.player.queue().await;
+        let current = queue.current_occurrence_id.clone().unwrap();
+        env.player
+            .enqueue(EnqueueRequest {
+                tracks: tracks(&["d"]),
+                mode: "next".to_owned(),
+            })
+            .await
+            .unwrap();
+        let queue = env.player.queue().await;
+        let current_index = queue
+            .entries
+            .iter()
+            .position(|entry| entry.occurrence_id == current)
+            .unwrap();
+        assert_eq!(queue.entries[current_index + 1].track.id, "track-d");
+
+        env.player.set_shuffle(true).await.unwrap();
+        env.player
+            .enqueue(EnqueueRequest {
+                tracks: tracks(&["e"]),
+                mode: "next".to_owned(),
+            })
+            .await
+            .unwrap();
+        let queue = env.player.queue().await;
+        let added = occurrence_for(&queue, "track-e");
+        let state = env.player.inner.state.lock().await;
+        assert_eq!(state.shuffle_remaining.last(), Some(&added));
+    }
+
+    #[tokio::test]
+    async fn enqueue_end_appends_and_shuffles_without_a_current_track() {
+        let env = test_player();
+        env.player.set_shuffle(true).await.unwrap();
+        env.player
+            .enqueue(EnqueueRequest {
+                tracks: tracks(&["a", "b"]),
+                mode: "end".to_owned(),
+            })
+            .await
+            .unwrap();
+        let queue = env.player.queue().await;
+        assert!(queue.current_occurrence_id.is_none());
+        let mut ids: Vec<String> = queue
+            .entries
+            .iter()
+            .map(|entry| entry.occurrence_id.clone())
+            .collect();
+        ids.sort();
+        let state = env.player.inner.state.lock().await;
+        let mut remaining = state.shuffle_remaining.clone();
+        remaining.sort();
+        assert_eq!(remaining, ids);
+    }
+
+    #[tokio::test]
+    async fn remove_entry_rejects_current_and_cleans_shuffle_and_history() {
+        let env = test_player();
+        env.player
+            .play_tracks(PlayTracksRequest {
+                tracks: tracks(&["a", "b", "c"]),
+                start_index: 1,
+                shuffle: None,
+            })
+            .await
+            .unwrap();
+        let queue = env.player.queue().await;
+        let current = queue.current_occurrence_id.clone().unwrap();
+        let remove = occurrence_for(&queue, "track-a");
+        let other = occurrence_for(&queue, "track-c");
+        {
+            let mut state = env.player.inner.state.lock().await;
+            state.history = vec![remove.clone()];
+            state.shuffle_remaining = vec![remove.clone(), other];
+            state.shuffle = true;
+        }
+        let before = env.player.snapshot().await.queue_revision;
+        env.player.remove_entry(&remove).await.unwrap();
+        let queue = env.player.queue().await;
+        assert!(!queue
+            .entries
+            .iter()
+            .any(|entry| entry.occurrence_id == remove));
+        let state = env.player.inner.state.lock().await;
+        assert!(!state.history.contains(&remove));
+        assert!(!state.shuffle_remaining.contains(&remove));
+        assert!(state.queue_revision > before);
+        drop(state);
+        assert!(env.player.remove_entry(&current).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn move_entry_swaps_adjacent_entries() {
+        let env = test_player();
+        env.player
+            .enqueue(EnqueueRequest {
+                tracks: tracks(&["a", "b", "c"]),
+                mode: "end".to_owned(),
+            })
+            .await
+            .unwrap();
+        let queue = env.player.queue().await;
+        let second = occurrence_for(&queue, "track-b");
+        env.player.move_entry(&second, -1).await.unwrap();
+        let queue = env.player.queue().await;
+        let ids: Vec<&str> = queue
+            .entries
+            .iter()
+            .map(|entry| entry.track.id.as_str())
+            .collect();
+        assert_eq!(ids, vec!["track-b", "track-a", "track-c"]);
+    }
+
+    #[tokio::test]
+    async fn clear_queue_and_detach_account_reset_the_queue_and_revisions() {
+        let env = test_player();
+        env.player.attach_account("account-a").await;
+        env.player
+            .enqueue(EnqueueRequest {
+                tracks: tracks(&["a", "b"]),
+                mode: "end".to_owned(),
+            })
+            .await
+            .unwrap();
+        let before_clear = env.player.snapshot().await.queue_revision;
+        let cleared = env.player.clear_queue().await.unwrap();
+        assert_eq!(cleared.queue_revision, before_clear + 1);
+        assert!(cleared.current_occurrence_id.is_none());
+        assert_eq!(cleared.queue_length, 0);
+        assert_eq!(cleared.status, "idle");
+
+        env.player
+            .enqueue(EnqueueRequest {
+                tracks: tracks(&["c"]),
+                mode: "end".to_owned(),
+            })
+            .await
+            .unwrap();
+        let saved_before = env.store.load_queue("account-a").unwrap().unwrap();
+        let before_detach = env.player.snapshot().await.queue_revision;
+        env.player.detach_account().await;
+        let detached = env.player.snapshot().await;
+        assert_eq!(detached.queue_revision, before_detach + 1);
+        assert_eq!(detached.queue_length, 0);
+        assert_eq!(detached.status, "idle");
+        let saved_after = env.store.load_queue("account-a").unwrap().unwrap();
+        assert_eq!(saved_after.entries.len(), saved_before.entries.len());
+    }
+
+    #[tokio::test]
+    async fn attach_account_replaces_the_queue_and_validates_current() {
+        let env = test_player();
+        env.store
+            .save_queue(&queue_persisted(
+                "account-b",
+                &["b1", "b2"],
+                Some("missing"),
+            ))
+            .unwrap();
+        env.player.attach_account("account-a").await;
+        env.player
+            .enqueue(EnqueueRequest {
+                tracks: tracks(&["a1"]),
+                mode: "end".to_owned(),
+            })
+            .await
+            .unwrap();
+        env.player.attach_account("account-b").await;
+        let queue = env.player.queue().await;
+        let track_ids: Vec<&str> = queue
+            .entries
+            .iter()
+            .map(|entry| entry.track.id.as_str())
+            .collect();
+        assert_eq!(track_ids, vec!["track-b1", "track-b2"]);
+        assert_eq!(
+            queue.current_occurrence_id.as_deref(),
+            Some(queue.entries[0].occurrence_id.as_str())
+        );
+    }
+
+    #[tokio::test]
+    async fn shuffle_and_repeat_round_trip_through_the_store() {
+        let env = test_player();
+        env.player.attach_account("account-a").await;
+        env.player
+            .enqueue(EnqueueRequest {
+                tracks: tracks(&["a", "b"]),
+                mode: "end".to_owned(),
+            })
+            .await
+            .unwrap();
+        env.player.set_shuffle(true).await.unwrap();
+        env.player.set_repeat(RepeatMode::All).await.unwrap();
+        let saved = env.store.load_queue("account-a").unwrap().unwrap();
+        assert!(saved.shuffle);
+        assert_eq!(saved.repeat_mode, RepeatMode::All);
     }
 }
