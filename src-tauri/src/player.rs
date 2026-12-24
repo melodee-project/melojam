@@ -1307,6 +1307,31 @@ async fn prepare_audio_for_track(
     prepare_audio_file(inner, generation, &detail, asset).await
 }
 
+fn audio_cache_file_name(id: &str, asset_digest: Option<&str>, format: Option<&str>) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(id.as_bytes());
+    hasher.update(b":");
+    if let Some(digest) = asset_digest {
+        hasher.update(digest.as_bytes());
+    }
+    let digest_bytes = hasher.finalize();
+    let mut digest = String::with_capacity(digest_bytes.len() * 2);
+    for byte in digest_bytes {
+        let _ = write!(digest, "{byte:02x}");
+    }
+    let extension = format
+        .unwrap_or("mp3")
+        .chars()
+        .filter(|character| character.is_ascii_alphanumeric())
+        .collect::<String>();
+    let extension = if extension.is_empty() {
+        "mp3".to_owned()
+    } else {
+        extension.to_lowercase()
+    };
+    format!("{digest}.{extension}")
+}
+
 async fn prepare_audio_file(
     inner: &Arc<PlayerInner>,
     generation: u64,
@@ -1317,30 +1342,8 @@ async fn prepare_audio_file(
         .session
         .active()
         .ok_or_else(|| "Sign in to your Melodee server first.".to_owned())?;
-    let mut hasher = Sha256::new();
-    hasher.update(detail.id.as_bytes());
-    hasher.update(b":");
-    if let Some(digest) = asset.digest.as_deref() {
-        hasher.update(digest.as_bytes());
-    }
-    let digest_bytes = hasher.finalize();
-    let mut digest = String::with_capacity(digest_bytes.len() * 2);
-    for byte in digest_bytes {
-        let _ = write!(digest, "{byte:02x}");
-    }
-    let extension = asset
-        .format
-        .as_deref()
-        .unwrap_or("mp3")
-        .chars()
-        .filter(|character| character.is_ascii_alphanumeric())
-        .collect::<String>();
-    let extension = if extension.is_empty() {
-        "mp3".to_owned()
-    } else {
-        extension.to_lowercase()
-    };
-    let file_name = format!("{}-{}.{}", detail.id, &digest[..16], extension);
+    let file_name =
+        audio_cache_file_name(&detail.id, asset.digest.as_deref(), asset.format.as_deref());
     let directory = inner.cache_dir.join("audio");
     let _ = fs::create_dir_all(&directory);
     let path = directory.join(&file_name);
@@ -2476,5 +2479,27 @@ mod tests {
             .unwrap();
         assert_eq!(due.len(), 1);
         assert_eq!(due[0].0, "event-a");
+    }
+
+    #[test]
+    fn audio_cache_file_names_are_digest_only_for_hostile_ids() {
+        let cache = Path::new("cache");
+        for id in ["../../x", "a/b", "..", "", "track ok"] {
+            for format in [None, Some("../MP3")] {
+                let name = audio_cache_file_name(id, Some("asset-digest"), format);
+                assert!(!name.contains('/'));
+                assert!(!name.contains('\\'));
+                let (digest, extension) = name.split_once('.').expect("digest and extension");
+                assert_eq!(digest.len(), 64);
+                assert!(digest
+                    .bytes()
+                    .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')));
+                assert!(!extension.is_empty());
+                assert!(extension
+                    .chars()
+                    .all(|character| character.is_ascii_alphanumeric()));
+                assert!(cache.join(&name).starts_with(cache));
+            }
+        }
     }
 }

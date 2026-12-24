@@ -19,6 +19,9 @@ versions were not tagged or published.
 - Listening events queued while signing out are attributed to the account that played them even if its session has already ended.
 - Moving a queue entry by more than one position now shifts the intervening entries instead of swapping just the two rows.
 
+### Security
+- Cached audio file names are now derived from a SHA-256 digest of the track and asset rather than including the server-supplied track id.
+
 ## [2026.12.2] - 2026-12-23
 
 ### Added
