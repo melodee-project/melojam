@@ -6,9 +6,12 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: invokeMock }));
 import {
   ApiError,
   api,
+  catalogApi,
   errorMessage,
+  playlistApi,
   playlistEntryToQueue,
   SESSION_EXPIRED_EVENT,
+  setFavorite,
   trackToQueue,
 } from "./api";
 import type { PlaylistEntry, Track } from "./types";
@@ -141,5 +144,62 @@ describe("API helpers", () => {
     } finally {
       window.removeEventListener(SESSION_EXPIRED_EVENT, listener);
     }
+  });
+
+  function lastInvocation(): Record<string, unknown> {
+    const call = invokeMock.mock.calls[invokeMock.mock.calls.length - 1];
+    return call[1] as Record<string, unknown>;
+  }
+
+  it("percent_encodes_reserved_ids_in_entity_paths", async () => {
+    invokeMock.mockResolvedValue({ status: 200, data: {} });
+    await catalogApi.artist("a b?c#d");
+    expect(lastInvocation().path).toBe("/api/v1/artists/a%20b%3Fc%23d");
+    await playlistApi.detail("a b?c#d");
+    expect(lastInvocation().path).toBe("/api/v1/playlists/a%20b%3Fc%23d");
+    await playlistApi.removeEntry("a b?c#d", "entry?x y", 3);
+    expect(lastInvocation().path).toBe("/api/v1/playlists/a%20b%3Fc%23d/entries/entry%3Fx%20y?revision=3");
+    await playlistApi.createEvaluation("a b?c#d", { revision: 1 });
+    expect(lastInvocation().path).toBe("/api/v1/playlists/a%20b%3Fc%23d/evaluations");
+    await setFavorite("track", "a b?c#d", true);
+    expect(lastInvocation().path).toBe("/api/v1/tracks/a%20b%3Fc%23d/favorite");
+    await catalogApi.track("11111111-2222-4333-8444-555555555555");
+    expect(lastInvocation().path).toBe("/api/v1/tracks/11111111-2222-4333-8444-555555555555");
+  });
+
+  it("encodes_dot_segments", async () => {
+    invokeMock.mockResolvedValue({ status: 200, data: {} });
+    await catalogApi.artist(".");
+    expect(lastInvocation().path).toBe("/api/v1/artists/%2E");
+    await catalogApi.artist("..");
+    expect(lastInvocation().path).toBe("/api/v1/artists/%2E%2E");
+    await catalogApi.artist("a/b");
+    expect(lastInvocation().path).toBe("/api/v1/artists/a%2Fb");
+  });
+
+  it("encodes_server_evaluation_ids_in_transient_paths", async () => {
+    invokeMock.mockImplementation(async (_command: string, args: { method: string; path: string }) => {
+      if (args.method === "POST" && args.path === "/api/v1/playlists/p1/evaluations") {
+        return {
+          status: 201,
+          data: {
+            evaluationId: "e ?#",
+            resultCount: 0,
+            hasMoreMatches: false,
+            appliedPolicy: { order: "title_asc", maxTracks: 1 },
+          },
+        };
+      }
+      if (args.method === "DELETE") {
+        return { status: 204, data: null };
+      }
+      throw new Error(`unexpected ${args.method} ${args.path}`);
+    });
+    await playlistApi.count("p1", 1);
+    const deleteCall = invokeMock.mock.calls.find(
+      (call) => (call[1] as { method: string }).method === "DELETE",
+    );
+    if (!deleteCall) throw new Error("missing DELETE call");
+    expect((deleteCall[1] as { path: string }).path).toBe("/api/v1/playlist-evaluations/e%20%3F%23");
   });
 });

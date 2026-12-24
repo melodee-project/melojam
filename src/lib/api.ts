@@ -89,6 +89,8 @@ async function request<T>(method: string, path: string, body?: unknown, idempote
   return unwrapEnvelope<T>(envelope);
 }
 
+const segment = (value: string) => encodeURIComponent(value).replaceAll(".", "%2E");
+
 function query(params: Record<string, string | number | boolean | null | undefined>): string {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
@@ -196,9 +198,9 @@ export const catalogApi = {
     direction?: "asc" | "desc";
   }) => api.get<Page<Track>>(`/api/v1/tracks${query(params)}`),
   artist: (id: string, params: { cursor?: string | null; limit?: number } = {}) =>
-    api.get<ArtistDetail>(`/api/v1/artists/${id}${query(params)}`),
-  release: (id: string) => api.get<ReleaseDetail>(`/api/v1/releases/${id}`),
-  track: (id: string) => api.get<Track & { preferredAsset?: unknown }>(`/api/v1/tracks/${id}`),
+    api.get<ArtistDetail>(`/api/v1/artists/${segment(id)}${query(params)}`),
+  release: (id: string) => api.get<ReleaseDetail>(`/api/v1/releases/${segment(id)}`),
+  track: (id: string) => api.get<Track & { preferredAsset?: unknown }>(`/api/v1/tracks/${segment(id)}`),
   search: (
     q: string,
     cursor?: string | null,
@@ -252,7 +254,7 @@ async function loadLegacyDynamicEvaluation(
   let cursor: string | null | undefined;
   for (let page = 0; page < LEGACY_EVALUATION_MAX_PAGES; page += 1) {
     const detail = await api.get<PlaylistDetail>(
-      `/api/v1/playlists/${id}${query({ limit: LEGACY_EVALUATION_PAGE_SIZE, cursor })}`,
+      `/api/v1/playlists/${segment(id)}${query({ limit: LEGACY_EVALUATION_PAGE_SIZE, cursor })}`,
     );
     items.push(...(detail.evaluated?.items ?? []));
     cursor = detail.evaluated?.nextCursor;
@@ -275,7 +277,7 @@ async function legacyDynamicCount(id: string): Promise<PlaylistCount> {
 
 async function cancelDynamicEvaluation(evaluationId: string): Promise<void> {
   try {
-    await api.delete(`/api/v1/playlist-evaluations/${evaluationId}`);
+    await api.delete(`/api/v1/playlist-evaluations/${segment(evaluationId)}`);
   } catch {
     // The session may already have expired or been cleaned up.
   }
@@ -289,7 +291,7 @@ async function loadAllDynamicEvaluation(
   let cursor = first.nextCursor;
   while (cursor) {
     const page = await api.get<PlaylistEvaluationPage>(
-      `/api/v1/playlist-evaluations/${first.evaluationId}${query({ pageSize, cursor })}`,
+      `/api/v1/playlist-evaluations/${segment(first.evaluationId)}${query({ pageSize, cursor })}`,
     );
     items.push(...page.items);
     cursor = page.nextCursor;
@@ -317,7 +319,7 @@ export const playlistApi = {
     return (await this.all()).filter((playlist) => playlist.owned);
   },
   detail: (id: string, params: { limit?: number; cursor?: string | null } = {}) =>
-    api.get<PlaylistDetail>(`/api/v1/playlists/${id}${query(params)}`),
+    api.get<PlaylistDetail>(`/api/v1/playlists/${segment(id)}${query(params)}`),
   create: (body: {
     title: string;
     description?: string;
@@ -334,19 +336,22 @@ export const playlistApi = {
       mqlQuery?: string;
       resultPolicy?: { order: string; maxTracks: number } | null;
     },
-  ) => api.put<Playlist>(`/api/v1/playlists/${id}`, body),
-  remove: (id: string, revision: number) => api.delete<null>(`/api/v1/playlists/${id}${query({ revision })}`),
+  ) => api.put<Playlist>(`/api/v1/playlists/${segment(id)}`, body),
+  remove: (id: string, revision: number) =>
+    api.delete<null>(`/api/v1/playlists/${segment(id)}${query({ revision })}`),
   addEntry: (id: string, revision: number, trackId: string, position?: number) =>
-    api.post<{ revision: number; entryId: string }>(`/api/v1/playlists/${id}/entries`, {
+    api.post<{ revision: number; entryId: string }>(`/api/v1/playlists/${segment(id)}/entries`, {
       revision,
       trackId,
       ...(position ? { position } : {}),
     }),
   removeEntry: (id: string, entryId: string, revision: number) =>
-    api.delete<{ revision: number }>(`/api/v1/playlists/${id}/entries/${entryId}${query({ revision })}`),
+    api.delete<{ revision: number }>(
+      `/api/v1/playlists/${segment(id)}/entries/${segment(entryId)}${query({ revision })}`,
+    ),
   reorder: (id: string, revision: number, entryIds: string[]) =>
-    api.put<{ revision: number }>(`/api/v1/playlists/${id}/order`, { revision, entryIds }),
-  metadata: (id: string) => api.get<DynamicPlaylistDefinition>(`/api/v1/playlists/${id}/metadata`),
+    api.put<{ revision: number }>(`/api/v1/playlists/${segment(id)}/order`, { revision, entryIds }),
+  metadata: (id: string) => api.get<DynamicPlaylistDefinition>(`/api/v1/playlists/${segment(id)}/metadata`),
   definitions: (params: {
     view: "mine" | "shared";
     state?: "active" | "inactive" | "all";
@@ -383,7 +388,7 @@ export const playlistApi = {
     idempotencyKey = newIdempotencyKey(),
   ) => api.post<DynamicPlaylistCreated>("/api/v1/playlists/definitions", body, idempotencyKey),
   setActive: (id: string, revision: number, isActive: boolean) =>
-    api.put<DynamicPlaylistRevision>(`/api/v1/playlists/${id}/active`, {
+    api.put<DynamicPlaylistRevision>(`/api/v1/playlists/${segment(id)}/active`, {
       revision,
       isActive,
     }),
@@ -393,13 +398,13 @@ export const playlistApi = {
     id: string,
     body: { revision: number; mode?: "explicit" | "automatic"; pageSize?: number },
     idempotencyKey = newIdempotencyKey(),
-  ) => api.post<PlaylistEvaluationPage>(`/api/v1/playlists/${id}/evaluations`, body, idempotencyKey),
+  ) => api.post<PlaylistEvaluationPage>(`/api/v1/playlists/${segment(id)}/evaluations`, body, idempotencyKey),
   async evaluateAll(id: string, revision: number, pageSize = 100) {
     const first = await this.createEvaluation(id, { revision, mode: "explicit", pageSize });
     try {
       try {
         const snapshot = await api.get<PlaylistSnapshot>(
-          `/api/v1/playlist-evaluations/${first.evaluationId}/snapshot`,
+          `/api/v1/playlist-evaluations/${segment(first.evaluationId)}/snapshot`,
         );
         const items = snapshot.entries.map((entry) => ({
           occurrenceId: entry.occurrenceId,
@@ -435,7 +440,7 @@ export const playlistApi = {
       let session: PlaylistEvaluationPage | null = null;
       try {
         session = await api.post<PlaylistEvaluationPage>(
-          `/api/v1/playlists/${id}/evaluations`,
+          `/api/v1/playlists/${segment(id)}/evaluations`,
           { revision, mode: "explicit", pageSize: 1 },
           newIdempotencyKey(),
         );
@@ -465,21 +470,21 @@ export const playlistApi = {
 };
 
 export async function setFavorite(kind: FeedbackKind, id: string, value: boolean) {
-  const path = `/api/v1/${kind}s/${id}/favorite`;
+  const path = `/api/v1/${segment(kind)}s/${segment(id)}/favorite`;
   return value ? api.put(path, {}) : api.delete(path);
 }
 
 export async function getListenerState(kind: FeedbackKind, id: string) {
-  return api.get<ListenerState>(`/api/v1/${kind}s/${id}/listener-state`);
+  return api.get<ListenerState>(`/api/v1/${segment(kind)}s/${segment(id)}/listener-state`);
 }
 
 export async function setDislike(kind: FeedbackKind, id: string, value: boolean) {
-  const path = `/api/v1/${kind}s/${id}/dislike`;
+  const path = `/api/v1/${segment(kind)}s/${segment(id)}/dislike`;
   return value ? api.put<null>(path) : api.delete<null>(path);
 }
 
 export async function setRating(kind: FeedbackKind, id: string, rating: number | null) {
-  const path = `/api/v1/${kind}s/${id}/rating`;
+  const path = `/api/v1/${segment(kind)}s/${segment(id)}/rating`;
   return rating === null ? api.delete<null>(path) : api.put<null>(path, { rating });
 }
 
