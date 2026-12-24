@@ -138,6 +138,15 @@ These are documented exceptions, not inline suppressions. Do not add
 `biome-ignore` comments; adjust the policy here and in `biome.json` if a
 pattern genuinely changes.
 
+## Development and production CSP
+
+The packaged app uses `app.security.csp`, which allows only the app origin,
+Tauri IPC and the bundled data/blob resources. `app.security.devCsp` adds the
+Vite dev server and HMR origins (`http://localhost:1420` and
+`ws://localhost:1420`) for development only. Remote development through
+`TAURI_DEV_HOST` is not covered by that CSP and is outside the current scope;
+do not add its origins to the production policy.
+
 ## API notes discovered during implementation
 
 - The IPC API proxy returns every HTTP status, including `401`, as an `ApiResponse` envelope. The webview dispatches `melojam:session-expired` only from `unwrapEnvelope` when that envelope is a 401; no message text is matched. Account and capability reads use the typed `ApiError` internally, and session restore treats only `Unauthorized` as a dead credential. The player's non-IPC track-detail request maps a 401 to the existing sign-in message.
@@ -156,6 +165,17 @@ pattern genuinely changes.
 - The action menu asks the owning catalog row to drop `content-visibility` while it is open (via a transient `data-menu-open` attribute). Without that, the absolutely positioned popover is painted behind neighbouring rows and heroes. The popover also flips above the trigger when there is less than 340 CSS pixels below it.
 - Device credentials are valid for 30 days and are not refreshable. The app does not call `/auth/refresh`.
 - Streaming a track updates Melodee's now-playing presence. Prefetching the next track can therefore make it appear ahead of time on server-side presence surfaces; the player uses its own queue state as the source of truth.
+
+## Playback and report queue notes
+
+- Play reports are retried with exponential backoff (one minute doubling to a
+  six-hour cap) and kept for seven days. Rows older than that are pruned across
+  all accounts. Retries are triggered when another report is queued; there is
+  no timed idle retry.
+- The audio worker treats a five-second stall in a non-empty, non-paused
+  output as device loss, reopens the default output, seeks to the last
+  position and retries a bounded number of times. Rodio has no device-change
+  notification; a device that keeps delivering silence is not detected.
 
 ## Desktop notifications
 

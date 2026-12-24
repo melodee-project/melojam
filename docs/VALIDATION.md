@@ -6,6 +6,29 @@ Server: local Melodee development stack, `https://melodee.localhost:8443`, Nativ
 Account: non-admin `Player Test` (`player-test@melodee.localhost`)
 Display: 1440 × 940 window on Linux/X11
 
+## Current baseline (2026-12-24)
+
+Measured after the review implementation. The 2026-12-18 detailed pass and
+its addenda below remain the historical record.
+
+Application: MeloJam 2026.12.2
+
+| Check | Result |
+| --- | --- |
+| `pnpm typecheck` | Passed |
+| `pnpm lint` (Biome 2.6.12) | Passed |
+| `pnpm test:web` (Vitest) | **71 passed** across 20 files |
+| `pnpm build` | Passed; production web bundle written to `dist/` |
+| `cargo fmt --check` | Passed |
+| `cargo clippy --all-targets -- -D warnings` | Passed |
+| `cargo test` (Rust core) | **66 passed, 2 ignored** |
+| `python3 scripts/do-prechecks.py` | All 10 gates passed |
+| `python3 scripts/do-prechecks.py --audit` | All 12 gates passed; `pnpm audit` found no known vulnerabilities; `cargo audit` reported three unmaintained-crate warnings (RUSTSEC-2026-0370, -0371 and -0372) with no fixed upgrade, and no vulnerabilities |
+| `actionlint .github/workflows/*.yml` | Passed |
+| `cargo check --target x86_64-pc-windows-gnu` | Passed |
+| Live HMR under the development CSP | Observed: onboarding loaded and a temporary text edit updated in the running window (edit reverted) |
+| Audio-device-loss and signed-in packaged CSP smoke | Not run; the local Melodee stack did not answer |
+
 > **Media controls addendum:** native media-key support is implemented through `souvlaki` 0.9: MPRIS on Linux, MediaPlayer/Now Playing on macOS and SMTC on Windows. Player snapshots publish title, artist, album, duration, playback state/position, volume/shuffle where supported and cached cover artwork; OS Play/Pause, Next, Previous, Stop and Seek commands route back into `PlayerService`. On **Fedora Linux 45 Cinnamon 6.8.7**, the ignored integration test `media_session::tests::exposes_mpris_service_and_receives_media_commands` ran successfully against the live session bus: it registered `org.mpris.MediaPlayer2.melojam-test-<pid>`, served `PlayPause` and `Next`, and returned metadata through `org.freedesktop.DBus.Properties.Get`. Automated checks passed: `pnpm typecheck`, `pnpm test:web` (**65 passed**, including media-key mapping), `pnpm build`, `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` (**36 passed, 2 ignored** — including media snapshot/command mapping), `cargo check --target x86_64-pc-windows-gnu`, and `python3 scripts/do-prechecks.py`. Live hardware-key testing on the Cinnamon desktop, macOS Now Playing/Control Center and Windows SMTC was not performed in this automated environment.
 
 > **Desktop notifications addendum:** native track-start notifications are implemented across Linux, macOS and Windows with persisted opt-in Settings (off by default; background-only or always) and a test-notification action. Linux uses freedesktop D-Bus notifications with `app_icon` and distinct `image-path` artwork hints; local artwork is cached from the authenticated Melodee artwork pipeline. On **Fedora Linux 45 Cinnamon 6.8.7**, the ignored integration test `sends_notification_against_live_session_bus` sent a notification through the live `org.freedesktop.Notifications` service with artwork and app-icon hints successfully; Cinnamon's daemon implements `image-path`/`image-data` even though `GetCapabilities()` does not advertise `body-images`. Automated checks passed: `pnpm typecheck`, `pnpm test:web` (**64 passed**, including notification settings UI and notification API command wiring), `pnpm build`, `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` (**33 passed, 1 ignored** — including notification policy, payload fallbacks, settings persistence, occurrence deduplication and Linux hint/file-URI tests), `cargo check --target x86_64-pc-windows-gnu`, and `python3 scripts/do-prechecks.py`. Live visual confirmation of the rendered Cinnamon notification and live macOS/Windows delivery were not performed in this environment.
@@ -15,6 +38,8 @@ Display: 1440 × 940 window on Linux/X11
 > **Profile-editing live verification is not claimed.** MeloJam implements the Settings profile editor, device-scoped profile settings reads/PATCH, avatar upload/removal commands and cache/principal refresh against the 1.15/1.17 contract. However, Melodee 1.17 denies device credentials on `GET/PATCH /api/v1/profile/settings` and requires recent interactive authentication for `POST/DELETE /api/v1/profile/avatar` (the server's API tests assert `403` for automation credentials). Against the current local server the app therefore renders the read-only restriction notice and the "Manage account on Melodee" link. Full live editing remains blocked on a Melodee server change; see `docs/DEVELOPMENT.md` and ADR-0095.
 
 > **Rebrand addendum:** This verification record was captured before the app was renamed to MeloJam. App-name and identifier references were updated for consistency, but the end-to-end window checks were not repeated after the rename. Post-rename verification re-ran `pnpm typecheck`, `pnpm test:web` (25 passed), `pnpm build`, `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` (21 passed) and a debug build; the rebuilt app was launched to confirm the new window title and onboarding lockup. The screenshots listed below still show the previous sidebar lockup.
+
+> **Review implementation addendum (2026-12-24):** Automated checks passed with **71** frontend tests and **66** Rust tests passed plus **2 ignored**, `pnpm lint` (Biome 2.6.12), the production web build, Rust formatting, clippy, actionlint, the Windows target compile check and all ten pre-push gates. The opt-in audit also passed; it reported no pnpm vulnerabilities and three unmaintained Rust crates (RUSTSEC-2026-0370, -0371 and -0372) with no fixed upgrade. Unit and loopback tests cover typed session errors and the 401 envelope, outbox backoff/retention and migration, account attribution, queue command transitions, multi-position moves, the audio-stall predicate, digest-only cache names, bounded image reads and decoding, artwork-prune gating, the production CSP configuration and percent-encoded API paths. HMR under the development CSP was observed on 2026-12-24: the onboarding view loaded under `pnpm tauri dev`, a temporary text edit appeared in the running window without a refresh, and the edit was reverted. The local Melodee stack at `https://melodee.localhost:8443` did not answer, so the audio-device-loss recipe, the signed-in packaged CSP smoke and the grouped-control smoke were not run; a screen-reader audit was also not run. The release workflow was statically validated with actionlint and was not dispatched or tagged. Build-provenance attestations are not code signing; the release bundles remain unsigned.
 
 This record describes what was actually exercised during implementation. It is not a security audit or a release qualification. Items that were only code-reviewed are marked as such.
 
@@ -34,6 +59,8 @@ This record describes what was actually exercised during implementation. It is n
 | Visual/screenshot review | Light and dark themes, onboarding, home, library, release detail, playlist, smart-playlist editor/detail/counts, queue drawer, now playing, search, history, favorites, settings |
 
 The CI workflow at `.github/workflows/ci.yml` runs type-checking, frontend unit tests, the web build, Rust formatting, clippy and Rust tests on Ubuntu, Windows and macOS. It has not been executed on GitHub as part of this local verification.
+
+> **CI update (2026-12-24):** The workflow has since run successfully on GitHub for the `v2026.12.2` commit (run `51377561099`), and the release workflow completed successfully for that tag (run `51380631504`).
 
 ## End-to-end checks through the running Tauri window
 
