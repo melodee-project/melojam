@@ -2307,6 +2307,7 @@ version = "2026.12.2"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
+ "fastrand",
  "image",
  "keyring",
  "notify-rust",

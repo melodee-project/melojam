@@ -1,8 +1,6 @@
-use std::collections::hash_map::RandomState;
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::fs::{self, File};
-use std::hash::{BuildHasher, Hasher};
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -41,20 +39,10 @@ enum AudioCommand {
 }
 
 enum AudioEvent {
-    Started {
-        generation: u64,
-    },
-    Progress {
-        generation: u64,
-        position_ms: i64,
-    },
-    Ended {
-        generation: u64,
-    },
-    Error {
-        generation: Option<u64>,
-        message: String,
-    },
+    Started { generation: u64 },
+    Progress { generation: u64, position_ms: i64 },
+    Ended { generation: u64 },
+    Error { generation: u64, message: String },
 }
 
 struct AudioWorker {
@@ -89,7 +77,7 @@ impl AudioWorker {
                     Ok(file) => file,
                     Err(error) => {
                         let _ = events.send(AudioEvent::Error {
-                            generation: Some(generation),
+                            generation,
                             message: format!("Could not open the cached audio file: {error}"),
                         });
                         return;
@@ -99,7 +87,7 @@ impl AudioWorker {
                     Ok(decoder) => decoder,
                     Err(error) => {
                         let _ = events.send(AudioEvent::Error {
-                            generation: Some(generation),
+                            generation,
                             message: format!("This audio format could not be decoded: {error}"),
                         });
                         return;
@@ -110,7 +98,7 @@ impl AudioWorker {
                         Ok(new_stream) => self.stream = Some(new_stream),
                         Err(error) => {
                             let _ = events.send(AudioEvent::Error {
-                                generation: Some(generation),
+                                generation,
                                 message: format!("No audio output device is available: {error}"),
                             });
                             return;
@@ -152,7 +140,7 @@ impl AudioWorker {
                             active_sink.try_seek(Duration::from_millis(position_ms.max(0) as u64))
                         {
                             let _ = events.send(AudioEvent::Error {
-                                generation: Some(generation),
+                                generation,
                                 message: format!("Could not seek in this track: {error}"),
                             });
                         }
@@ -427,9 +415,7 @@ impl PlayerService {
                     } => {
                         let snapshot = {
                             let mut state = listener_inner.state.lock().await;
-                            if generation.is_none()
-                                || state.generation == generation.unwrap_or_default()
-                            {
+                            if state.generation == generation {
                                 state.status = "error".to_owned();
                                 state.is_playing = false;
                                 state.audio_loaded = false;
@@ -840,15 +826,15 @@ impl PlayerService {
     }
 
     pub async fn next(&self) -> Result<PlayerSnapshot, String> {
-        self.skip_to_next(true).await
+        self.skip_to_next().await
     }
 
     pub async fn previous(&self) -> Result<PlayerSnapshot, String> {
         let inner = self.inner.clone();
         let mut state = inner.state.lock().await;
-        let Some(current) = state.current.clone() else {
+        if state.current.is_none() {
             return Ok(snapshot_from(&state));
-        };
+        }
         let target = select_previous(&mut state);
         if target.is_none() {
             return Ok(snapshot_from(&state));
@@ -875,18 +861,17 @@ impl PlayerService {
         if let Some(attempt) = outgoing {
             report_attempt(&inner, attempt, played_ms, "skipped");
         }
-        let _ = current;
         spawn_load(inner.clone(), generation, target_id);
         Ok(snapshot_of(&inner).await)
     }
 
-    async fn skip_to_next(&self, manual: bool) -> Result<PlayerSnapshot, String> {
+    async fn skip_to_next(&self) -> Result<PlayerSnapshot, String> {
         let inner = self.inner.clone();
         let mut state = inner.state.lock().await;
-        let Some(current) = state.current.clone() else {
+        if state.current.is_none() {
             return Ok(snapshot_from(&state));
-        };
-        let target = select_next(&mut state, false, manual);
+        }
+        let target = select_next(&mut state, false);
         let outgoing = state.attempt.take();
         let played_ms = state.position_ms;
         let Some(target_id) = target else {
@@ -923,7 +908,6 @@ impl PlayerService {
         if let Some(attempt) = outgoing {
             report_attempt(&inner, attempt, played_ms, "skipped");
         }
-        let _ = current;
         spawn_load(inner.clone(), generation, target_id);
         Ok(snapshot_of(&inner).await)
     }
@@ -1543,7 +1527,7 @@ async fn handle_natural_end(inner: &Arc<PlayerInner>, generation: u64) {
             .duration_ms
             .unwrap_or(state.position_ms)
             .max(state.position_ms);
-        let target = select_next(&mut state, true, false);
+        let target = select_next(&mut state, true);
         let next = if let Some(target_id) = target {
             state.shuffle_remaining.retain(|id| id != &target_id);
             state.current = Some(target_id.clone());
@@ -1696,7 +1680,7 @@ fn can_go_previous(state: &PlayerState) -> bool {
         .is_some_and(|index| index > 0)
 }
 
-fn select_next(state: &mut PlayerState, natural: bool, manual: bool) -> Option<String> {
+fn select_next(state: &mut PlayerState, natural: bool) -> Option<String> {
     let current = state.current.clone()?;
     if natural && state.repeat_mode == RepeatMode::One {
         return Some(current);
@@ -1746,7 +1730,6 @@ fn select_next(state: &mut PlayerState, natural: bool, manual: bool) -> Option<S
             push_history(state, current);
         }
     }
-    let _ = manual;
     target
 }
 
@@ -1833,36 +1816,19 @@ fn shuffled_start(entries: &[QueueEntry]) -> Option<(String, Vec<String>)> {
 
 fn random_index(length: usize) -> usize {
     if length <= 1 {
-        return 0;
+        0
+    } else {
+        fastrand::usize(..length)
     }
-    let mut hasher = RandomState::new().build_hasher();
-    hasher.write_u128(now_millis() as u128);
-    hasher.write_u32(std::process::id());
-    (hasher.finish() as usize) % length
 }
 
 fn shuffle_ids(ids: &mut [String]) {
-    let mut hasher = RandomState::new().build_hasher();
-    hasher.write_u128(now_millis() as u128);
-    hasher.write_u32(std::process::id());
-    let mut seed = hasher.finish().max(1);
-    for index in (1..ids.len()).rev() {
-        seed ^= seed << 13;
-        seed ^= seed >> 7;
-        seed ^= seed << 17;
-        let swap = (seed as usize) % (index + 1);
-        ids.swap(index, swap);
-    }
+    fastrand::shuffle(ids);
 }
 
 fn insert_ids_random(existing: &mut Vec<String>, ids: Vec<String>) {
     for id in ids {
-        let position = {
-            let mut hasher = RandomState::new().build_hasher();
-            hasher.write_u128(now_millis() as u128);
-            hasher.write_u32(std::process::id());
-            (hasher.finish() as usize) % (existing.len() + 1)
-        };
+        let position = fastrand::usize(..=existing.len());
         existing.insert(position, id);
     }
 }
@@ -2014,33 +1980,33 @@ mod tests {
     #[test]
     fn next_advances_in_order_and_records_history() {
         let mut queue = state(&["a", "b", "c"], "a");
-        let next = select_next(&mut queue, false, true);
+        let next = select_next(&mut queue, false);
         assert_eq!(next.as_deref(), Some("b"));
         queue.current = next;
         assert_eq!(queue.history, vec!["a".to_owned()]);
-        let next = select_next(&mut queue, false, true);
+        let next = select_next(&mut queue, false);
         assert_eq!(next.as_deref(), Some("c"));
         queue.current = next;
         assert_eq!(queue.history, vec!["a".to_owned(), "b".to_owned()]);
-        assert_eq!(select_next(&mut queue, false, true), None);
+        assert_eq!(select_next(&mut queue, false), None);
     }
 
     #[test]
     fn repeat_all_wraps_the_queue() {
         let mut queue = state(&["a", "b"], "b");
         queue.repeat_mode = RepeatMode::All;
-        assert_eq!(select_next(&mut queue, false, true).as_deref(), Some("a"));
+        assert_eq!(select_next(&mut queue, false).as_deref(), Some("a"));
         let mut natural = state(&["a", "b"], "b");
         natural.repeat_mode = RepeatMode::All;
-        assert_eq!(select_next(&mut natural, true, false).as_deref(), Some("a"));
+        assert_eq!(select_next(&mut natural, true).as_deref(), Some("a"));
     }
 
     #[test]
     fn repeat_one_only_repeats_naturally() {
         let mut queue = state(&["a", "b"], "a");
         queue.repeat_mode = RepeatMode::One;
-        assert_eq!(select_next(&mut queue, true, false).as_deref(), Some("a"));
-        assert_eq!(select_next(&mut queue, false, true).as_deref(), Some("b"));
+        assert_eq!(select_next(&mut queue, true).as_deref(), Some("a"));
+        assert_eq!(select_next(&mut queue, false).as_deref(), Some("b"));
     }
 
     #[test]
@@ -2048,11 +2014,11 @@ mod tests {
         let mut queue = state(&["a", "b", "c", "d"], "a");
         queue.shuffle = true;
         queue.shuffle_remaining = vec!["b".to_owned(), "c".to_owned(), "d".to_owned()];
-        let first = select_next(&mut queue, false, true).unwrap();
-        let second = select_next(&mut queue, false, true).unwrap();
-        let third = select_next(&mut queue, false, true).unwrap();
+        let first = select_next(&mut queue, false).unwrap();
+        let second = select_next(&mut queue, false).unwrap();
+        let third = select_next(&mut queue, false).unwrap();
         assert_eq!(queue.shuffle_remaining.len(), 0);
-        assert_eq!(select_next(&mut queue, false, true), None);
+        assert_eq!(select_next(&mut queue, false), None);
         let mut seen = vec![first.clone(), second.clone(), third.clone()];
         seen.sort();
         seen.dedup();
