@@ -11,6 +11,8 @@
     "preview": "vite preview",
     "tauri": "node scripts/tauri.mjs",
     "typecheck": "tsc --noEmit",
+    "lint": "biome check",
+    "lint:fix": "biome check --write",
     "check": "tsc --noEmit && vite build",
     "test": "pnpm test:web && pnpm test:rust",
     "test:web": "vitest run",

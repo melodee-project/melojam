@@ -294,6 +294,7 @@ Local Melodee setup, the disposable test listener, the custom development CA, th
 | --- | --- |
 | `pnpm dev` | Vite dev server on port 1420 |
 | `pnpm typecheck` | TypeScript checking |
+| `pnpm lint` | Frontend lint and formatting check with Biome |
 | `pnpm build` | Type-check and build the web bundle |
 | `pnpm tauri dev` | Run the desktop app against Vite |
 | `pnpm tauri build` | Build release bundles |
@@ -310,7 +311,7 @@ python3 scripts/do-prechecks.py --list   # show the gate sequence
 python3 scripts/do-prechecks.py --audit  # include pnpm audit (network)
 ```
 
-The gates run whitespace and repository hygiene checks, then the same frontend type-check, tests and build plus Rust formatting, clippy and tests as CI. Formatting is checked, not fixed.
+The gates run whitespace and repository hygiene checks, then the same frontend type-check, lint, tests and build plus Rust formatting, clippy and tests as CI. Formatting is checked, not fixed.
 
 The [CI workflow](.github/workflows/ci.yml) runs type-checking, frontend tests, the web build, Rust formatting, clippy and Rust tests on Ubuntu, Windows and macOS. It does not build packaged installers or sign artifacts.
 

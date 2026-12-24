@@ -106,9 +106,35 @@ python3 scripts/do-prechecks.py --audit  # also run pnpm audit (network)
 
 The script requires Python 3.9+, Git, Node 24+, pnpm 12+ and Rust 1.92+. It
 checks that `node_modules` is installed, then runs whitespace and repository
-hygiene checks, the frontend type-check, Vitest suite and web production build,
-and Rust formatting, clippy and tests. Checks stop at the first failure; Rust
-formatting and whitespace are checked, not fixed.
+hygiene checks, the frontend type-check, Biome lint, Vitest suite and web
+production build, and Rust formatting, clippy and tests. Checks stop at the
+first failure; formatting is checked, not fixed.
+
+## Frontend lint policy
+
+`pnpm lint` runs Biome 2.6.12 over the TypeScript and project configuration
+files. The formatter uses two spaces and a line width of 110; width 100
+changed substantially more of the existing tree in the baseline measurement.
+The checked-in `biome.json` limits the formatter/linter to the files listed
+there and keeps CSS, HTML and generated output out of scope.
+
+The following exceptions are deliberate and narrowly scoped:
+
+- `a11y/useSemanticElements` and `a11y/useFocusableInteractive` are off for
+  `src/components/TrackTable.tsx`. It is a custom ARIA table whose rows are not
+  interactive; the focusable controls are the buttons inside the rows.
+  Converting it to a native table is a follow-up accessibility task.
+- `a11y/noStaticElementInteractions` is off for `PlaylistPage.tsx`,
+  `PlaylistsPage.tsx`, `DynamicPlaylistPage.tsx`, `PlaylistPicker.tsx` and
+  `SmartPlaylistModal.tsx`. The flagged handlers are pointer-only backdrop
+  dismissal and HTML5 drag/drop; keyboard close and reorder controls remain.
+- `a11y/noAutofocus` is off for `PlaylistPage.tsx`, `PlaylistsPage.tsx` and
+  `SmartPlaylistModal.tsx`. Focus intentionally moves into the first field of a
+  user-opened modal.
+
+These are documented exceptions, not inline suppressions. Do not add
+`biome-ignore` comments; adjust the policy here and in `biome.json` if a
+pattern genuinely changes.
 
 ## API notes discovered during implementation
 

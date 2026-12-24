@@ -94,6 +94,7 @@ def checks_for(*, fast: bool = False, audit: bool = False) -> list[Check]:
         checks.append(Check("Frontend dependency audit", "audit"))
     checks += [
         Check("Frontend typecheck", "web-typecheck"),
+        Check("Frontend linter", "web-lint"),
         Check("Rust formatting", "rust-fmt"),
     ]
     if not fast:
@@ -412,6 +413,7 @@ GATES: dict[str, Callable[[], int]] = {
     "repo": repo_gate,
     "audit": lambda: run_command(pnpm_command("audit", "--audit-level", "low")),
     "web-typecheck": lambda: run_command(pnpm_command("typecheck")),
+    "web-lint": lambda: run_command(pnpm_command("lint")),
     "web-tests": lambda: run_command(pnpm_command("test:web")),
     "web-build": lambda: run_command(pnpm_command("build")),
     "rust-fmt": lambda: run_command(
