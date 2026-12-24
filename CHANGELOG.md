@@ -16,6 +16,7 @@ versions were not tagged or published.
 ### Fixed
 - Session restore now treats only an actual HTTP 401 as an expired sign-in; a server error whose message merely contains "401" no longer deletes the stored credential, and the frontend signs out from the response status instead of matching message text.
 - Play reports queued while offline are retried with exponential backoff and kept for seven days instead of being discarded after twenty failed attempts.
+- Moving a queue entry by more than one position now shifts the intervening entries instead of swapping just the two rows.
 
 ## [2026.12.2] - 2026-12-23
 

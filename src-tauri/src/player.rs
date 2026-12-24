@@ -504,6 +504,7 @@ impl PlayerService {
                 None
             }
         };
+        let stored_volume = inner.store.load_volume();
 
         let (snapshot, volume) = {
             let mut state = inner.state.lock().await;
@@ -519,6 +520,9 @@ impl PlayerService {
             state.repeat_mode = RepeatMode::Off;
             state.account_id = Some(account_id.to_owned());
             state.reset_to_idle();
+            if let Some(volume) = stored_volume {
+                state.volume = volume;
+            }
 
             if let Some(saved) = loaded {
                 let entries = saved.entries;
@@ -542,7 +546,7 @@ impl PlayerService {
                     .collect();
                 trim_history(&mut history);
 
-                state.volume = saved.volume.clamp(0.0, 1.0);
+                state.volume = stored_volume.unwrap_or(saved.volume).clamp(0.0, 1.0);
                 state.shuffle = saved.shuffle;
                 state.repeat_mode = saved.repeat_mode;
                 state.queue = entries;
@@ -763,11 +767,15 @@ impl PlayerService {
         else {
             return Err("That queue item no longer exists.".to_owned());
         };
+        if offset == 0 {
+            return Ok(snapshot_from(&state));
+        }
         let target = index as i64 + offset;
         if target < 0 || target >= state.queue.len() as i64 {
             return Ok(snapshot_from(&state));
         }
-        state.queue.swap(index, target as usize);
+        let moved = state.queue.remove(index);
+        state.queue.insert(target as usize, moved);
         state.queue_revision = state.queue_revision.wrapping_add(1);
         let persisted = persisted_from(&state);
         drop(state);
@@ -996,10 +1004,8 @@ impl PlayerService {
         let mut state = inner.state.lock().await;
         let volume = volume.clamp(0.0, 1.0);
         state.volume = volume;
-        let persisted = persisted_from(&state);
         drop(state);
         let _ = inner.commands.send(AudioCommand::SetVolume(volume));
-        let _ = inner.store.save_queue(&persisted);
         let _ = inner.store.save_volume(volume);
         Ok(snapshot_of(&inner).await)
     }
@@ -2339,5 +2345,112 @@ mod tests {
         let saved = env.store.load_queue("account-a").unwrap().unwrap();
         assert!(saved.shuffle);
         assert_eq!(saved.repeat_mode, RepeatMode::All);
+    }
+
+    #[tokio::test]
+    async fn move_entry_shifts_intervening_entries_down() {
+        let env = test_player();
+        env.player
+            .enqueue(EnqueueRequest {
+                tracks: tracks(&["a", "b", "c", "d", "e"]),
+                mode: "end".to_owned(),
+            })
+            .await
+            .unwrap();
+        let queue = env.player.queue().await;
+        let first = occurrence_for(&queue, "track-a");
+        env.player.move_entry(&first, 3).await.unwrap();
+        let queue = env.player.queue().await;
+        let ids: Vec<&str> = queue
+            .entries
+            .iter()
+            .map(|entry| entry.track.id.as_str())
+            .collect();
+        assert_eq!(
+            ids,
+            vec!["track-b", "track-c", "track-d", "track-a", "track-e"]
+        );
+    }
+
+    #[tokio::test]
+    async fn move_entry_shifts_intervening_entries_up() {
+        let env = test_player();
+        env.player
+            .enqueue(EnqueueRequest {
+                tracks: tracks(&["a", "b", "c", "d", "e"]),
+                mode: "end".to_owned(),
+            })
+            .await
+            .unwrap();
+        let queue = env.player.queue().await;
+        let last = occurrence_for(&queue, "track-e");
+        env.player.move_entry(&last, -4).await.unwrap();
+        let queue = env.player.queue().await;
+        let ids: Vec<&str> = queue
+            .entries
+            .iter()
+            .map(|entry| entry.track.id.as_str())
+            .collect();
+        assert_eq!(
+            ids,
+            vec!["track-e", "track-a", "track-b", "track-c", "track-d"]
+        );
+    }
+
+    #[tokio::test]
+    async fn move_entry_ignores_same_position_and_out_of_range_offsets() {
+        let env = test_player();
+        env.player
+            .enqueue(EnqueueRequest {
+                tracks: tracks(&["a", "b"]),
+                mode: "end".to_owned(),
+            })
+            .await
+            .unwrap();
+        let before = env.player.snapshot().await.queue_revision;
+        let queue = env.player.queue().await;
+        let first = occurrence_for(&queue, "track-a");
+        env.player.move_entry(&first, 0).await.unwrap();
+        env.player.move_entry(&first, 99).await.unwrap();
+        assert_eq!(env.player.snapshot().await.queue_revision, before);
+        assert!(env.player.move_entry("missing", 1).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn set_volume_writes_only_the_volume_setting() {
+        let env = test_player();
+        env.player.attach_account("account-a").await;
+        env.player
+            .enqueue(EnqueueRequest {
+                tracks: tracks(&["a"]),
+                mode: "end".to_owned(),
+            })
+            .await
+            .unwrap();
+        let before = env.store.get_setting("player.queue.account-a").unwrap();
+        env.player.set_volume(0.25).await.unwrap();
+        assert_eq!(env.store.load_volume(), Some(0.25));
+        assert_eq!(
+            env.store.get_setting("player.queue.account-a").unwrap(),
+            before
+        );
+    }
+
+    #[tokio::test]
+    async fn attach_account_restores_volume_and_falls_back_to_legacy_queue_volume() {
+        let env = test_player();
+        let mut legacy = queue_persisted("account-a", &["a"], None);
+        legacy.volume = 0.37;
+        env.store.save_queue(&legacy).unwrap();
+        env.player.attach_account("account-a").await;
+        assert_eq!(env.player.snapshot().await.volume, 0.37);
+        assert_eq!(env.store.load_volume(), Some(0.37));
+
+        let mut second = queue_persisted("account-b", &["b"], None);
+        second.volume = 0.37;
+        env.store.save_queue(&second).unwrap();
+        env.store.save_volume(0.25).unwrap();
+        env.player.attach_account("account-b").await;
+        assert_eq!(env.player.snapshot().await.volume, 0.25);
     }
 }
