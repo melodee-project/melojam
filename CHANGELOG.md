@@ -18,6 +18,7 @@ versions were not tagged or published.
 - Play reports queued while offline are retried with exponential backoff and kept for seven days instead of being discarded after twenty failed attempts.
 - Listening events queued while signing out are attributed to the account that played them even if its session has already ended.
 - Moving a queue entry by more than one position now shifts the intervening entries instead of swapping just the two rows.
+- Playback reopens the default audio output when the device disappears and resumes from the last position; if no output is available it reports a recoverable error and retries when the user presses play.
 
 ### Security
 - Cached audio file names are now derived from a SHA-256 digest of the track and asset rather than including the server-supplied track id.

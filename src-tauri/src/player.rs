@@ -45,12 +45,24 @@ enum AudioEvent {
     Error { generation: u64, message: String },
 }
 
+const OUTPUT_STALL_AFTER: Duration = Duration::from_secs(5);
+const OUTPUT_RECOVERY_LIMIT: u32 = 3;
+
+fn output_stalled(last_advance: Instant, now: Instant, sink_empty: bool, paused: bool) -> bool {
+    !sink_empty && !paused && now.duration_since(last_advance) >= OUTPUT_STALL_AFTER
+}
+
 struct AudioWorker {
     stream: Option<MixerDeviceSink>,
     sink: Option<Player>,
     current_generation: Option<u64>,
     volume: f32,
     last_progress: Instant,
+    current_path: Option<PathBuf>,
+    last_position_ms: i64,
+    last_advance: Instant,
+    recoveries: u32,
+    stall_handled: bool,
 }
 
 impl AudioWorker {
@@ -61,6 +73,11 @@ impl AudioWorker {
             current_generation: None,
             volume: 0.8,
             last_progress: Instant::now(),
+            current_path: None,
+            last_position_ms: 0,
+            last_advance: Instant::now(),
+            recoveries: 0,
+            stall_handled: false,
         }
     }
 
@@ -73,6 +90,10 @@ impl AudioWorker {
     fn process(&mut self, command: AudioCommand, events: &mpsc::UnboundedSender<AudioEvent>) {
         match command {
             AudioCommand::Play { generation, path } => {
+                self.recoveries = 0;
+                self.stall_handled = false;
+                self.last_position_ms = 0;
+                self.last_advance = Instant::now();
                 let file = match File::open(&path) {
                     Ok(file) => file,
                     Err(error) => {
@@ -117,7 +138,9 @@ impl AudioWorker {
                 new_sink.play();
                 self.sink = Some(new_sink);
                 self.current_generation = Some(generation);
+                self.current_path = Some(path);
                 self.last_progress = Instant::now();
+                self.last_advance = Instant::now();
                 let _ = events.send(AudioEvent::Started { generation });
             }
             AudioCommand::Pause => {
@@ -128,6 +151,8 @@ impl AudioWorker {
             AudioCommand::Resume => {
                 if let Some(active_sink) = self.sink.as_ref() {
                     active_sink.play();
+                    self.last_position_ms = active_sink.get_pos().as_millis() as i64;
+                    self.last_advance = Instant::now();
                 }
             }
             AudioCommand::Seek {
@@ -135,6 +160,9 @@ impl AudioWorker {
                 position_ms,
             } => {
                 if self.current_generation == Some(generation) {
+                    self.last_position_ms = position_ms.max(0);
+                    self.last_advance = Instant::now();
+                    self.stall_handled = false;
                     if let Some(active_sink) = self.sink.as_ref() {
                         if let Err(error) =
                             active_sink.try_seek(Duration::from_millis(position_ms.max(0) as u64))
@@ -158,6 +186,9 @@ impl AudioWorker {
                     old_sink.stop();
                 }
                 self.current_generation = None;
+                self.current_path = None;
+                self.last_position_ms = 0;
+                self.stall_handled = false;
             }
         }
     }
@@ -173,11 +204,119 @@ impl AudioWorker {
             return;
         }
         let position_ms = active_sink.get_pos().as_millis() as i64;
+        if position_ms != self.last_position_ms {
+            self.last_position_ms = position_ms;
+            self.last_advance = Instant::now();
+            self.stall_handled = false;
+        } else if !self.stall_handled
+            && output_stalled(
+                self.last_advance,
+                Instant::now(),
+                active_sink.empty(),
+                active_sink.is_paused(),
+            )
+        {
+            self.stall_handled = true;
+            self.recover_output(events, generation);
+            return;
+        }
         let _ = events.send(AudioEvent::Progress {
             generation,
             position_ms,
         });
         self.last_progress = Instant::now();
+    }
+
+    fn recover_output(&mut self, events: &mpsc::UnboundedSender<AudioEvent>, generation: u64) {
+        if self.recoveries >= OUTPUT_RECOVERY_LIMIT {
+            self.fail_output(
+                events,
+                generation,
+                "Audio output is still unavailable after repeated recovery attempts. Reconnect a device and press play.",
+            );
+            return;
+        }
+        let Some(path) = self.current_path.clone() else {
+            self.fail_output(
+                events,
+                generation,
+                "Audio output stopped and no output device is available. Reconnect a device and press play.",
+            );
+            return;
+        };
+        let position_ms = self.last_position_ms;
+        let was_paused = self.sink.as_ref().is_some_and(Player::is_paused);
+        if let Some(old_sink) = self.sink.take() {
+            old_sink.stop();
+        }
+        self.stream = None;
+        let stream = match DeviceSinkBuilder::open_default_sink() {
+            Ok(stream) => stream,
+            Err(_) => {
+                self.fail_output(
+                    events,
+                    generation,
+                    "Audio output stopped and no output device is available. Reconnect a device and press play.",
+                );
+                return;
+            }
+        };
+        let file = match File::open(&path) {
+            Ok(file) => file,
+            Err(_) => {
+                self.fail_output(
+                    events,
+                    generation,
+                    "Audio output stopped and the cached audio could not be reopened. Press play to retry.",
+                );
+                return;
+            }
+        };
+        let decoder = match Decoder::new(BufReader::new(file)) {
+            Ok(decoder) => decoder,
+            Err(_) => {
+                self.fail_output(
+                    events,
+                    generation,
+                    "Audio output stopped and the cached audio could not be decoded. Press play to retry.",
+                );
+                return;
+            }
+        };
+        let sink = Player::connect_new(stream.mixer());
+        sink.set_volume(self.volume);
+        sink.append(decoder);
+        if position_ms > 0 {
+            let _ = sink.try_seek(Duration::from_millis(position_ms as u64));
+        }
+        if !was_paused {
+            sink.play();
+        }
+        self.stream = Some(stream);
+        self.sink = Some(sink);
+        self.recoveries = self.recoveries.saturating_add(1);
+        self.last_position_ms = position_ms;
+        self.last_advance = Instant::now();
+        self.last_progress = Instant::now();
+        self.stall_handled = false;
+    }
+
+    fn fail_output(
+        &mut self,
+        events: &mpsc::UnboundedSender<AudioEvent>,
+        generation: u64,
+        message: &str,
+    ) {
+        self.stream = None;
+        self.sink = None;
+        self.current_generation = None;
+        self.current_path = None;
+        self.last_position_ms = 0;
+        self.stall_handled = false;
+        let _ = events.send(AudioEvent::Error {
+            generation,
+            message: message.to_owned(),
+        });
     }
 
     fn check_finished(&mut self, events: &mpsc::UnboundedSender<AudioEvent>) {
@@ -192,6 +331,8 @@ impl AudioWorker {
             return;
         };
         self.sink = None;
+        self.current_path = None;
+        self.last_position_ms = 0;
         let _ = events.send(AudioEvent::Ended { generation });
         self.last_progress = Instant::now();
     }
@@ -2501,5 +2642,35 @@ mod tests {
                 assert!(cache.join(&name).starts_with(cache));
             }
         }
+    }
+
+    #[test]
+    fn output_stall_detection_waits_five_seconds_and_ignores_paused_or_empty_outputs() {
+        let start = Instant::now();
+        assert!(!output_stalled(start, start, false, false));
+        assert!(!output_stalled(
+            start,
+            start + Duration::from_millis(4_900),
+            false,
+            false
+        ));
+        assert!(output_stalled(
+            start,
+            start + Duration::from_secs(5),
+            false,
+            false
+        ));
+        assert!(!output_stalled(
+            start,
+            start + Duration::from_secs(10),
+            false,
+            true
+        ));
+        assert!(!output_stalled(
+            start,
+            start + Duration::from_secs(10),
+            true,
+            false
+        ));
     }
 }
