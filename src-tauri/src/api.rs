@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use base64::Engine as _;
 use reqwest::{Client, Method, StatusCode};
 use serde_json::{json, Value};
+use thiserror::Error;
 use url::Url;
 
 use crate::models::{
@@ -30,6 +31,26 @@ const USER_AGENT: &str = concat!("MeloJam/", env!("CARGO_PKG_VERSION"));
 /// value in `maxArtworkBytes`.
 const DEFAULT_MAX_AVATAR_BYTES: usize = 50 * 1024 * 1024;
 const ALLOWED_AVATAR_MEDIA_TYPES: [&str; 2] = ["image/jpeg", "image/png"];
+
+#[derive(Debug, Error)]
+pub enum ApiError {
+    #[error("Your Melodee sign-in has expired. Sign in again.")]
+    Unauthorized,
+    #[error("Sign in to your Melodee server first.")]
+    SignedOut,
+    #[error("Your session could not be verified (HTTP {status}): {message}")]
+    Rejected { status: u16, message: String },
+    #[error(transparent)]
+    Transport(#[from] reqwest::Error),
+    #[error("{0}")]
+    Other(String),
+}
+
+impl From<ApiError> for String {
+    fn from(error: ApiError) -> Self {
+        error.to_string()
+    }
+}
 
 fn max_avatar_bytes_for(capabilities: Option<&ServerCapabilities>) -> usize {
     capabilities
@@ -346,7 +367,7 @@ impl SessionStore {
                     .await;
                     return Ok(Some(updated.info()));
                 }
-                Err(error) if error.contains("HTTP 401") => {
+                Err(ApiError::Unauthorized) => {
                     let base = session.base_url.clone();
                     let _ = tokio::task::spawn_blocking(move || {
                         let _ = delete_token(&base);
@@ -375,7 +396,7 @@ impl SessionStore {
         let http = build_http_client(&config)?;
         let account = match fetch_account(&http, &base_url, &token).await {
             Ok(account) => account,
-            Err(error) if error.contains("401") => {
+            Err(ApiError::Unauthorized) => {
                 let base = base_url.clone();
                 let _ = tokio::task::spawn_blocking(move || {
                     let _ = delete_token(&base);
@@ -383,7 +404,7 @@ impl SessionStore {
                 .await;
                 return Ok(None);
             }
-            Err(error) => return Err(error),
+            Err(error) => return Err(error.into()),
         };
         let scopes = self
             .store
@@ -444,13 +465,11 @@ impl SessionStore {
         path: &str,
         body: Option<Value>,
         idempotency_key: Option<&str>,
-    ) -> Result<crate::models::ApiResponse, String> {
-        let session = self
-            .active()
-            .ok_or_else(|| "Sign in to your Melodee server first.".to_owned())?;
-        validate_api_path(method, path)?;
+    ) -> Result<crate::models::ApiResponse, ApiError> {
+        let session = self.active().ok_or(ApiError::SignedOut)?;
+        validate_api_path(method, path).map_err(ApiError::Other)?;
         let method = Method::from_bytes(method.to_uppercase().as_bytes())
-            .map_err(|_| "Unsupported HTTP method.".to_owned())?;
+            .map_err(|_| ApiError::Other("Unsupported HTTP method.".to_owned()))?;
         let url = session.api_url(path);
         let mut request = session
             .http
@@ -466,17 +485,14 @@ impl SessionStore {
             .timeout(Duration::from_secs(45))
             .send()
             .await
-            .map_err(|error| format!("Melodee request failed: {error}"))?;
+            .map_err(ApiError::Transport)?;
         let status = response.status();
-        let text = response.text().await.unwrap_or_default();
+        let text = response.text().await.map_err(ApiError::Transport)?;
         let data = if text.trim().is_empty() {
             Value::Null
         } else {
             serde_json::from_str::<Value>(&text).unwrap_or_else(|_| json!({ "raw": text }))
         };
-        if status == StatusCode::UNAUTHORIZED {
-            return Err("Your Melodee sign-in has expired. Sign in again.".to_owned());
-        }
         Ok(crate::models::ApiResponse {
             status: status.as_u16(),
             data,
@@ -562,12 +578,10 @@ impl SessionStore {
         &self,
         bytes: Vec<u8>,
         media_type: &str,
-    ) -> Result<ApiResponse, String> {
-        let media_type = normalize_avatar_media_type(media_type)?;
-        let session = self
-            .active()
-            .ok_or_else(|| "Sign in to your Melodee server first.".to_owned())?;
-        validate_avatar_bytes(&bytes, session.max_avatar_bytes())?;
+    ) -> Result<ApiResponse, ApiError> {
+        let media_type = normalize_avatar_media_type(media_type).map_err(ApiError::Other)?;
+        let session = self.active().ok_or(ApiError::SignedOut)?;
+        validate_avatar_bytes(&bytes, session.max_avatar_bytes()).map_err(ApiError::Other)?;
         let response = session
             .http
             .post(session.api_url("/api/v1/profile/avatar"))
@@ -577,14 +591,12 @@ impl SessionStore {
             .timeout(Duration::from_secs(60))
             .send()
             .await
-            .map_err(|error| format!("Could not upload avatar: {error}"))?;
+            .map_err(ApiError::Transport)?;
         profile_avatar_response(response).await
     }
 
-    pub async fn delete_avatar(&self) -> Result<ApiResponse, String> {
-        let session = self
-            .active()
-            .ok_or_else(|| "Sign in to your Melodee server first.".to_owned())?;
+    pub async fn delete_avatar(&self) -> Result<ApiResponse, ApiError> {
+        let session = self.active().ok_or(ApiError::SignedOut)?;
         let response = session
             .http
             .delete(session.api_url("/api/v1/profile/avatar"))
@@ -592,7 +604,7 @@ impl SessionStore {
             .timeout(Duration::from_secs(30))
             .send()
             .await
-            .map_err(|error| format!("Could not remove avatar: {error}"))?;
+            .map_err(ApiError::Transport)?;
         profile_avatar_response(response).await
     }
 
@@ -603,6 +615,9 @@ impl SessionStore {
         let result = self
             .api_request("GET", &format!("/api/v1/tracks/{track_id}"), None, None)
             .await?;
+        if result.status == StatusCode::UNAUTHORIZED.as_u16() {
+            return Err(ApiError::Unauthorized.into());
+        }
         if result.status != 200 {
             return Err(format!(
                 "Track details request failed with HTTP {}.",
@@ -778,7 +793,7 @@ pub async fn fetch_account(
     http: &Client,
     base_url: &str,
     token: &str,
-) -> Result<AccountSummary, String> {
+) -> Result<AccountSummary, ApiError> {
     // Device-grant credentials are listener credentials, not interactive sessions.
     // The principal endpoint is the identity contract available to this credential;
     // /profile is deliberately reserved for an interactive browser session.
@@ -788,15 +803,17 @@ pub async fn fetch_account(
         .timeout(Duration::from_secs(25))
         .send()
         .await
-        .map_err(|error| format!("could not load your account: {error}"))?;
+        .map_err(ApiError::Transport)?;
     let status = response.status();
     let body: Value = response.json().await.unwrap_or(Value::Null);
+    if status == StatusCode::UNAUTHORIZED {
+        return Err(ApiError::Unauthorized);
+    }
     if !status.is_success() {
-        return Err(format!(
-            "Your session could not be verified (HTTP {}): {}",
-            status.as_u16(),
-            extract_error_message(&body, status)
-        ));
+        return Err(ApiError::Rejected {
+            status: status.as_u16(),
+            message: extract_error_message(&body, status),
+        });
     }
     Ok(AccountSummary {
         id: body
@@ -1029,33 +1046,32 @@ pub async fn fetch_capabilities(
     http: &Client,
     base_url: &str,
     token: &str,
-) -> Result<ServerCapabilities, String> {
+) -> Result<ServerCapabilities, ApiError> {
     let response = http
         .get(format!("{base_url}/api/v1/capabilities"))
         .bearer_auth(token)
         .timeout(Duration::from_secs(20))
         .send()
         .await
-        .map_err(|error| format!("could not read server capabilities: {error}"))?;
+        .map_err(ApiError::Transport)?;
     let status = response.status();
     let body: Value = response.json().await.unwrap_or(Value::Null);
+    if status == StatusCode::UNAUTHORIZED {
+        return Err(ApiError::Unauthorized);
+    }
     if !status.is_success() {
-        return Err(format!(
-            "server capabilities request failed with HTTP {}: {}",
-            status.as_u16(),
-            extract_error_message(&body, status)
-        ));
+        return Err(ApiError::Rejected {
+            status: status.as_u16(),
+            message: extract_error_message(&body, status),
+        });
     }
     serde_json::from_value::<ServerCapabilities>(body)
-        .map_err(|error| format!("unexpected capabilities response: {error}"))
+        .map_err(|error| ApiError::Other(format!("unexpected capabilities response: {error}")))
 }
 
-async fn profile_avatar_response(response: reqwest::Response) -> Result<ApiResponse, String> {
+async fn profile_avatar_response(response: reqwest::Response) -> Result<ApiResponse, ApiError> {
     let status = response.status();
-    let text = response.text().await.unwrap_or_default();
-    if status == StatusCode::UNAUTHORIZED {
-        return Err("Your Melodee sign-in has expired. Sign in again.".to_owned());
-    }
+    let text = response.text().await.map_err(ApiError::Transport)?;
     let data = if text.trim().is_empty() {
         Value::Null
     } else {
@@ -1070,10 +1086,99 @@ async fn profile_avatar_response(response: reqwest::Response) -> Result<ApiRespo
 #[cfg(test)]
 mod tests {
     use super::{
-        api_version_supported, decode_avatar_upload, max_avatar_bytes_for, normalized_base,
-        resolve_media_url, validate_api_path,
+        api_version_supported, decode_avatar_upload, fetch_account, max_avatar_bytes_for,
+        normalized_base, resolve_media_url, validate_api_path, ApiError, SessionStore,
     };
     use crate::models::ServerCapabilities;
+    use crate::store::Store;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::path::Path;
+    use std::sync::Arc;
+    use std::thread::JoinHandle;
+
+    fn spawn_once(response: String) -> (String, JoinHandle<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let handle = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = Vec::new();
+            let mut chunk = [0u8; 1024];
+            while !request.windows(4).any(|window| window == b"\r\n\r\n") {
+                let read = stream.read(&mut chunk).unwrap();
+                if read == 0 {
+                    break;
+                }
+                request.extend_from_slice(&chunk[..read]);
+            }
+            let _ = stream.write_all(response.as_bytes());
+        });
+        (base, handle)
+    }
+
+    fn json_response(status: &str, body: &str) -> String {
+        format!(
+            "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        )
+    }
+
+    #[tokio::test]
+    async fn account_401_is_typed_as_unauthorized() {
+        let (base, handle) = spawn_once(json_response(
+            "401 Unauthorized",
+            r#"{"error":{"code":"unauthorized","message":"expired"}}"#,
+        ));
+        let client = reqwest::Client::builder().build().unwrap();
+        let error = fetch_account(&client, &base, "token").await.unwrap_err();
+        assert!(matches!(error, ApiError::Unauthorized));
+        handle.join().unwrap();
+    }
+
+    #[tokio::test]
+    async fn account_403_preserves_status_and_server_message() {
+        let (base, handle) = spawn_once(json_response(
+            "403 Forbidden",
+            r#"{"error":{"code":"credential_forbidden","message":"this credential type is not permitted for the requested route"}}"#,
+        ));
+        let client = reqwest::Client::builder().build().unwrap();
+        match fetch_account(&client, &base, "token").await.unwrap_err() {
+            ApiError::Rejected { status, message } => {
+                assert_eq!(status, 403);
+                assert!(message.contains("credential type"));
+            }
+            other => panic!("unexpected error: {other}"),
+        }
+        handle.join().unwrap();
+    }
+
+    #[tokio::test]
+    async fn account_500_with_401_text_is_rejected_not_unauthorized() {
+        let (base, handle) = spawn_once(json_response(
+            "500 Internal Server Error",
+            r#"{"error":{"message":"upstream returned 401"}}"#,
+        ));
+        let client = reqwest::Client::builder().build().unwrap();
+        match fetch_account(&client, &base, "token").await.unwrap_err() {
+            ApiError::Rejected { status, message } => {
+                assert_eq!(status, 500);
+                assert_eq!(message, "upstream returned 401");
+            }
+            other => panic!("unexpected error: {other}"),
+        }
+        handle.join().unwrap();
+    }
+
+    #[tokio::test]
+    async fn api_request_without_session_requires_sign_in() {
+        let store = Arc::new(Store::open(Path::new(":memory:")).unwrap());
+        let session = SessionStore::new(store);
+        let error = session
+            .api_request("GET", "/api/v1/tracks", None, None)
+            .await
+            .unwrap_err();
+        assert_eq!(error.to_string(), "Sign in to your Melodee server first.");
+    }
 
     #[test]
     fn normalizes_server_origins() {

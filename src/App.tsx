@@ -7,7 +7,7 @@ import { PlaylistPicker } from "./components/PlaylistPicker";
 import { Sidebar } from "./components/Sidebar";
 import { Toaster } from "./components/Toaster";
 import { useAccountStore } from "./lib/account";
-import { auth, catalogApi, errorMessage } from "./lib/api";
+import { auth, catalogApi, errorMessage, SESSION_EXPIRED_EVENT } from "./lib/api";
 import { resetPlayerStore, startPlayerSync } from "./lib/playerStore";
 import { applyAppearance, useAppearanceStore } from "./lib/theme";
 import { notify } from "./lib/toast";
@@ -92,8 +92,8 @@ export function App() {
       );
       void handleSignOut();
     };
-    window.addEventListener("melojam:session-expired", onExpired);
-    return () => window.removeEventListener("melojam:session-expired", onExpired);
+    window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
   }, [handleSignOut]);
 
   if (booting) return <Splash />;

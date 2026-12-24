@@ -167,6 +167,7 @@ async fn api_request(
         .session
         .api_request(&method, &path, body, idempotency_key.as_deref())
         .await
+        .map_err(String::from)
 }
 
 #[tauri::command]

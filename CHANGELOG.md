@@ -13,6 +13,9 @@ versions were not tagged or published.
 ### Changed
 - Grouped controls in Settings, playlist tools, ratings, feedback and notifications now use native grouping elements, and icon-only status indicators expose accessible roles.
 
+### Fixed
+- Session restore now treats only an actual HTTP 401 as an expired sign-in; a server error whose message merely contains "401" no longer deletes the stored credential, and the frontend signs out from the response status instead of matching message text.
+
 ## [2026.12.2] - 2026-12-23
 
 ### Added

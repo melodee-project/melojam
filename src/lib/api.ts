@@ -53,6 +53,8 @@ export class ApiError extends Error {
   }
 }
 
+export const SESSION_EXPIRED_EVENT = "melojam:session-expired";
+
 export function errorMessage(error: unknown): string {
   if (typeof error === "string") return error;
   if (error instanceof Error) return error.message;
@@ -64,14 +66,10 @@ export function errorMessage(error: unknown): string {
 
 type ApiEnvelope = { status: number; data: unknown };
 
-function reportInvokeFailure(error: unknown): never {
-  if (typeof error === "string" && error.toLowerCase().includes("sign-in has expired")) {
-    window.dispatchEvent(new CustomEvent("melojam:session-expired"));
-  }
-  throw error;
-}
-
 function unwrapEnvelope<T>(envelope: ApiEnvelope): T {
+  if (envelope.status === 401) {
+    window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT));
+  }
   if (envelope.status >= 400) {
     const data = envelope.data as { error?: { code?: string; message?: string } } | null;
     const code = data?.error?.code ?? "request_failed";
@@ -82,17 +80,12 @@ function unwrapEnvelope<T>(envelope: ApiEnvelope): T {
 }
 
 async function request<T>(method: string, path: string, body?: unknown, idempotencyKey?: string): Promise<T> {
-  let envelope: ApiEnvelope;
-  try {
-    envelope = await invoke<ApiEnvelope>("api_request", {
-      method,
-      path,
-      body: body === undefined ? null : body,
-      idempotencyKey: idempotencyKey ?? null,
-    });
-  } catch (error) {
-    reportInvokeFailure(error);
-  }
+  const envelope = await invoke<ApiEnvelope>("api_request", {
+    method,
+    path,
+    body: body === undefined ? null : body,
+    idempotencyKey: idempotencyKey ?? null,
+  });
   return unwrapEnvelope<T>(envelope);
 }
 
@@ -166,27 +159,14 @@ export const profileApi = {
   settings: () => api.get<ProfileSettings>("/api/v1/profile/settings"),
   updateSettings: (patch: ProfileSettingsUpdate) =>
     api.patch<ProfileSettings>("/api/v1/profile/settings", patch),
-  uploadAvatar: async (bytesBase64: string, mediaType: string) => {
-    let envelope: ApiEnvelope;
-    try {
-      envelope = await invoke<ApiEnvelope>("profile_upload_avatar", {
+  uploadAvatar: async (bytesBase64: string, mediaType: string) =>
+    unwrapEnvelope<AccountAvatar>(
+      await invoke<ApiEnvelope>("profile_upload_avatar", {
         bytesBase64,
         mediaType,
-      });
-    } catch (error) {
-      reportInvokeFailure(error);
-    }
-    return unwrapEnvelope<AccountAvatar>(envelope);
-  },
-  deleteAvatar: async () => {
-    let envelope: ApiEnvelope;
-    try {
-      envelope = await invoke<ApiEnvelope>("profile_delete_avatar");
-    } catch (error) {
-      reportInvokeFailure(error);
-    }
-    return unwrapEnvelope<null>(envelope);
-  },
+      }),
+    ),
+  deleteAvatar: async () => unwrapEnvelope<null>(await invoke<ApiEnvelope>("profile_delete_avatar")),
 };
 
 export const notificationApi = {

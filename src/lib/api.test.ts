@@ -1,8 +1,23 @@
-import { describe, expect, it } from "vitest";
-import { ApiError, errorMessage, playlistEntryToQueue, trackToQueue } from "./api";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const { invokeMock } = vi.hoisted(() => ({ invokeMock: vi.fn() }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: invokeMock }));
+
+import {
+  ApiError,
+  api,
+  errorMessage,
+  playlistEntryToQueue,
+  SESSION_EXPIRED_EVENT,
+  trackToQueue,
+} from "./api";
 import type { PlaylistEntry, Track } from "./types";
 
 describe("API helpers", () => {
+  beforeEach(() => {
+    invokeMock.mockReset();
+  });
+
   it("models API errors", () => {
     const error = new ApiError("Not permitted", 403, "forbidden");
     expect(error).toBeInstanceOf(Error);
@@ -83,5 +98,48 @@ describe("API helpers", () => {
       durationMs: null,
       available: false,
     });
+  });
+
+  it("api_get_dispatches_session_expired_for_a_401_envelope", async () => {
+    invokeMock.mockResolvedValue({
+      status: 401,
+      data: { error: { code: "unauthorized", message: "expired" } },
+    });
+    const listener = vi.fn();
+    window.addEventListener(SESSION_EXPIRED_EVENT, listener);
+    try {
+      await expect(api.get("/api/v1/tracks")).rejects.toMatchObject({ status: 401 });
+      expect(listener).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener(SESSION_EXPIRED_EVENT, listener);
+    }
+  });
+
+  it("api_get_does_not_dispatch_session_expired_for_a_403_envelope", async () => {
+    invokeMock.mockResolvedValue({
+      status: 403,
+      data: { error: { code: "forbidden", message: "no" } },
+    });
+    const listener = vi.fn();
+    window.addEventListener(SESSION_EXPIRED_EVENT, listener);
+    try {
+      await expect(api.get("/api/v1/tracks")).rejects.toMatchObject({ status: 403 });
+      expect(listener).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener(SESSION_EXPIRED_EVENT, listener);
+    }
+  });
+
+  it("api_get_does_not_dispatch_on_a_rejected_invoke", async () => {
+    const legacyExpiry = ["Your Melodee ", "sign-in has ", "expired. Sign in again."].join("");
+    invokeMock.mockRejectedValue(legacyExpiry);
+    const listener = vi.fn();
+    window.addEventListener(SESSION_EXPIRED_EVENT, listener);
+    try {
+      await expect(api.get("/api/v1/tracks")).rejects.toBe(legacyExpiry);
+      expect(listener).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener(SESSION_EXPIRED_EVENT, listener);
+    }
   });
 });
