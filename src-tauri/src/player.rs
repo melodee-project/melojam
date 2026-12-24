@@ -246,6 +246,7 @@ fn spawn_audio_worker(
 struct ActiveAttempt {
     track_id: String,
     event_id: String,
+    account_id: String,
 }
 
 struct PlayerState {
@@ -1225,9 +1226,14 @@ async fn load_and_play(
     state.position_ms = 0;
     state.error = None;
     state.duration_ms = duration.or(state.duration_ms);
-    state.attempt = Some(ActiveAttempt {
+    let account_id = state
+        .account_id
+        .clone()
+        .or_else(|| inner.session.active().map(|session| session.account.id));
+    state.attempt = account_id.map(|account_id| ActiveAttempt {
         track_id: track_id.clone(),
         event_id: Uuid::new_v4().to_string(),
+        account_id,
     });
     let prefetch = select_next_preview(&state);
     drop(state);
@@ -1833,12 +1839,9 @@ fn report_attempt(
         "completion": completion,
         "occurredAtMillis": now_millis(),
     });
-    let Some(account_id) = inner.session.active().map(|session| session.account.id) else {
-        return;
-    };
     if let Err(error) = inner
         .store
-        .enqueue_outbox(&account_id, &attempt.event_id, &payload)
+        .enqueue_outbox(&attempt.account_id, &attempt.event_id, &payload)
     {
         eprintln!("warning: could not queue playback report: {error}");
         return;
@@ -2452,5 +2455,26 @@ mod tests {
         env.store.save_volume(0.25).unwrap();
         env.player.attach_account("account-b").await;
         assert_eq!(env.player.snapshot().await.volume, 0.25);
+    }
+
+    #[tokio::test]
+    async fn queued_report_keeps_the_attempt_account_without_an_active_session() {
+        let env = test_player();
+        report_attempt(
+            &env.player.inner,
+            ActiveAttempt {
+                track_id: "track-a".to_owned(),
+                event_id: "event-a".to_owned(),
+                account_id: "account-a".to_owned(),
+            },
+            1_000,
+            "skipped",
+        );
+        let due = env
+            .store
+            .list_outbox_due("account-a", now_millis() + 1_000)
+            .unwrap();
+        assert_eq!(due.len(), 1);
+        assert_eq!(due[0].0, "event-a");
     }
 }
