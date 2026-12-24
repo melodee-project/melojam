@@ -10,6 +10,9 @@ versions were not tagged or published.
 
 ## [Unreleased]
 
+### Changed
+- Grouped controls in Settings, playlist tools, ratings, feedback and notifications now use native grouping elements, and icon-only status indicators expose accessible roles.
+
 ## [2026.12.2] - 2026-12-23
 
 ### Added

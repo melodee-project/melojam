@@ -1,6 +1,8 @@
 import { LoaderCircle } from "lucide-react";
 import type { ReactNode } from "react";
 
+const LOADING_ROW_KEYS = ["row-1", "row-2", "row-3", "row-4"];
+
 export function EmptyState({
   icon,
   title,
@@ -32,8 +34,8 @@ export function LoadingBlock({ label = "Loading…", rows = 3 }: { label?: strin
       </span>
       <span>{label}</span>
       <div className="loading-block__rows" aria-hidden="true">
-        {Array.from({ length: rows }).map((_, index) => (
-          <div key={index} className="skeleton skeleton--row" style={{ animationDelay: `${index * 80}ms` }} />
+        {LOADING_ROW_KEYS.slice(0, rows).map((key, index) => (
+          <div key={key} className="skeleton skeleton--row" style={{ animationDelay: `${index * 80}ms` }} />
         ))}
       </div>
     </div>

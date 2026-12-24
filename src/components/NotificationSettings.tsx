@@ -116,7 +116,7 @@ export function NotificationSettings() {
               while looking at MeloJam.
             </span>
           </div>
-          <div className="segmented segmented--small" role="group" aria-label="Notification timing">
+          <fieldset className="segmented segmented--small" aria-label="Notification timing">
             <button
               type="button"
               className={settings.mode === "backgroundOnly" ? "is-active" : ""}
@@ -135,7 +135,7 @@ export function NotificationSettings() {
             >
               Always
             </button>
-          </div>
+          </fieldset>
         </div>
       </div>
 

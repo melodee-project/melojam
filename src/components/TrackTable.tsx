@@ -47,7 +47,7 @@ export function TrackTable({
       ) : null}
       <div className="track-table__body" role="rowgroup">
         {tracks.map((track, index) => (
-          <div className="track-row" role="row" key={`${track.id}-${index}`}>
+          <div className="track-row" role="row" key={track.id}>
             <button
               type="button"
               className="track-row__index"

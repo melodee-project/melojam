@@ -50,6 +50,24 @@ button:disabled {
   opacity: 0.42;
 }
 
+fieldset.segmented,
+fieldset.sort-control,
+fieldset.theme-grid,
+fieldset.feedback-controls__toggles,
+fieldset.star-rating,
+fieldset.smart-template-row {
+  margin: 0;
+  min-inline-size: 0;
+}
+
+fieldset.theme-grid,
+fieldset.feedback-controls__toggles,
+fieldset.star-rating,
+fieldset.smart-template-row {
+  padding: 0;
+  border: 0;
+}
+
 a {
   color: inherit;
   text-decoration: none;

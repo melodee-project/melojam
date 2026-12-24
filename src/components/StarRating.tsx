@@ -24,9 +24,8 @@ export function StarRating({
   const shown = hovered ?? value ?? 0;
 
   return (
-    <div
+    <fieldset
       className={`star-rating ${className}`}
-      role="group"
       aria-label={`Rate ${label}`}
       onMouseLeave={() => setHovered(null)}
     >
@@ -56,6 +55,6 @@ export function StarRating({
           Clear
         </button>
       ) : null}
-    </div>
+    </fieldset>
   );
 }

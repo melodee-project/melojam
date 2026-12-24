@@ -21,6 +21,7 @@ export function PlaylistPicker() {
   });
 
   useEffect(() => {
+    if (tracks === null) return;
     setDoneId(null);
     setBusyId(null);
   }, [tracks]);

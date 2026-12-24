@@ -232,13 +232,11 @@ export function HistoryPage() {
             message="Qualified listening appears here once a track has been played. The music will do the rest."
           />
         ) : (
-          <>
-            <TrackTable
-              tracks={recentTracks.map(recentToTrack)}
-              showFavorite={false}
-              label="Recently played tracks"
-            />
-          </>
+          <TrackTable
+            tracks={recentTracks.map(recentToTrack)}
+            showFavorite={false}
+            label="Recently played tracks"
+          />
         )}
       </section>
     </div>

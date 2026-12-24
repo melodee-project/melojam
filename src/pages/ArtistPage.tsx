@@ -3,7 +3,6 @@ import { ArrowDown, ArrowLeft, ArrowUp, Disc3, LoaderCircle, UsersRound } from "
 import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { Artwork } from "../components/Artwork";
-import { ArtistCard } from "../components/EntityCards";
 import { FeedbackControls } from "../components/FeedbackControls";
 import { EmptyState, InlineError } from "../components/PageBits";
 import { catalogApi, errorMessage } from "../lib/api";
@@ -49,7 +48,10 @@ export function ArtistPage() {
   const [sortDirection, setSortDirection] = useState<ReleaseSortDirection>(DEFAULT_RELEASE_SORT_DIRECTION);
   const artist = useQuery({
     queryKey: ["artist", artistId],
-    queryFn: () => loadArtistWithReleases(artistId!),
+    queryFn: () => {
+      if (!artistId) throw new Error("Artist id is missing.");
+      return loadArtistWithReleases(artistId);
+    },
     enabled: Boolean(artistId),
   });
 
@@ -179,7 +181,7 @@ export function ArtistPage() {
           </div>
           <div className="section-actions">
             {releases.length > 0 ? (
-              <div className="sort-control" role="group" aria-label="Sort releases">
+              <fieldset className="sort-control" aria-label="Sort releases">
                 {releaseSortOptions.map((option) => {
                   const active = sortField === option.field;
                   return (
@@ -205,7 +207,7 @@ export function ArtistPage() {
                     </button>
                   );
                 })}
-              </div>
+              </fieldset>
             ) : null}
             <Link to={`/search`} className="section-link">
               Find more <UsersRound size={15} />

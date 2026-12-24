@@ -19,7 +19,10 @@ const queryClient = new QueryClient({
   },
 });
 
-createRoot(document.getElementById("root")!).render(
+const container = document.getElementById("root");
+if (!container) throw new Error("Root element is missing.");
+
+createRoot(container).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <HashRouter>

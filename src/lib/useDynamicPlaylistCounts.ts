@@ -23,6 +23,8 @@ export function useDynamicPlaylistCounts(playlists: Playlist[]): Map<string, Pla
     })),
   });
   const results = new Map<string, PlaylistCountQuery>();
-  dynamic.forEach((playlist, index) => results.set(playlist.id, queries[index]));
+  dynamic.forEach((playlist, index) => {
+    results.set(playlist.id, queries[index]);
+  });
   return results;
 }

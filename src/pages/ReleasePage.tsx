@@ -18,7 +18,10 @@ export function ReleasePage() {
   const back = releaseBackTarget(location.state);
   const release = useQuery({
     queryKey: ["release", releaseId],
-    queryFn: () => catalogApi.release(releaseId!),
+    queryFn: () => {
+      if (!releaseId) throw new Error("Release id is missing.");
+      return catalogApi.release(releaseId);
+    },
     enabled: Boolean(releaseId),
   });
   const playTracks = usePlayerStore((state) => state.playTracks);

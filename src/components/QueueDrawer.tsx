@@ -86,7 +86,7 @@ export function QueueDrawer({ onClose }: Props) {
                     <Artwork {...trackArtwork(entry.track)} size={96} className="queue-row__art" />
                     <span className="queue-row__index">
                       {current ? (
-                        <span className="equalizer" aria-label="Now playing">
+                        <span className="equalizer" role="img" aria-label="Now playing">
                           <i />
                           <i />
                           <i />

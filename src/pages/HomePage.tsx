@@ -11,6 +11,18 @@ import { usePlayerStore } from "../lib/playerStore";
 import { trackArtwork } from "../lib/trackDisplay";
 import type { RecentTrack, Track } from "../lib/types";
 
+const RANDOM_SKELETON_KEYS = [
+  "random-1",
+  "random-2",
+  "random-3",
+  "random-4",
+  "random-5",
+  "random-6",
+  "random-7",
+];
+const RELEASE_SKELETON_KEYS = ["release-1", "release-2", "release-3", "release-4"];
+const ARTIST_SKELETON_KEYS = ["artist-1", "artist-2", "artist-3", "artist-4", "artist-5"];
+
 type Props = {
   displayName: string;
   avatarRevision: number | null;
@@ -51,6 +63,9 @@ export function HomePage({ displayName, avatarRevision }: Props) {
   });
 
   const randomTracks = random.data?.items ?? [];
+  const recentItems = recent.data?.items ?? [];
+  const favoriteReleaseItems = favoriteReleases.data?.items ?? [];
+  const favoriteArtistItems = favoriteArtists.data?.items ?? [];
   const featured = randomTracks[0] ?? null;
   const firstName = displayName.split(/\s+/)[0] || displayName;
   const playTracks = usePlayerStore((state) => state.playTracks);
@@ -159,7 +174,7 @@ export function HomePage({ displayName, avatarRevision }: Props) {
         />
       ) : null}
 
-      {(recent.data?.items.length ?? 0) > 0 ? (
+      {recentItems.length > 0 ? (
         <section className="section">
           <div className="section-head">
             <div>
@@ -171,7 +186,7 @@ export function HomePage({ displayName, avatarRevision }: Props) {
             </Link>
           </div>
           <div className="card-rail">
-            {recent.data!.items.map((item) => {
+            {recentItems.map((item) => {
               const track = recentToTrack(item);
               return (
                 <article className="track-card" key={`${item.trackId}-${item.lastPlayedAtMillis}`}>
@@ -217,8 +232,8 @@ export function HomePage({ displayName, avatarRevision }: Props) {
         </div>
         {random.isLoading ? (
           <div className="card-rail" aria-hidden="true">
-            {Array.from({ length: 7 }).map((_, index) => (
-              <div className="track-card track-card--skeleton" key={index} />
+            {RANDOM_SKELETON_KEYS.map((key) => (
+              <div className="track-card track-card--skeleton" key={key} />
             ))}
           </div>
         ) : randomTracks.length > 0 ? (
@@ -249,13 +264,13 @@ export function HomePage({ displayName, avatarRevision }: Props) {
           </div>
           {favoriteReleases.isLoading ? (
             <div className="mini-grid" aria-hidden="true">
-              {Array.from({ length: 4 }).map((_, index) => (
-                <div className="release-card release-card--skeleton" key={index} />
+              {RELEASE_SKELETON_KEYS.map((key) => (
+                <div className="release-card release-card--skeleton" key={key} />
               ))}
             </div>
-          ) : (favoriteReleases.data?.items.length ?? 0) > 0 ? (
+          ) : favoriteReleaseItems.length > 0 ? (
             <div className="mini-grid">
-              {favoriteReleases.data!.items.map((release) => (
+              {favoriteReleaseItems.map((release) => (
                 <Link to={`/releases/${release.id}`} className="release-card" key={release.id}>
                   <Artwork kind="release" id={release.id} size={384} className="release-card__art" />
                   <strong>{release.title}</strong>
@@ -293,13 +308,13 @@ export function HomePage({ displayName, avatarRevision }: Props) {
           </div>
           {favoriteArtists.isLoading ? (
             <div className="artist-strip" aria-hidden="true">
-              {Array.from({ length: 5 }).map((_, index) => (
-                <div className="artist-bubble artist-bubble--skeleton" key={index} />
+              {ARTIST_SKELETON_KEYS.map((key) => (
+                <div className="artist-bubble artist-bubble--skeleton" key={key} />
               ))}
             </div>
-          ) : (favoriteArtists.data?.items.length ?? 0) > 0 ? (
+          ) : favoriteArtistItems.length > 0 ? (
             <div className="artist-strip">
-              {favoriteArtists.data!.items.map((artist) => (
+              {favoriteArtistItems.map((artist) => (
                 <Link to={`/artists/${artist.id}`} className="artist-bubble" key={artist.id}>
                   <Artwork kind="artist" id={artist.id} size={256} round className="artist-bubble__art" />
                   <span>{artist.name}</span>

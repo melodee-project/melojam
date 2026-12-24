@@ -100,7 +100,7 @@ export function ConnectPage({ onConnected }: Props) {
     if (!prompt) return;
     let stopped = false;
     let timer: number | null = null;
-    let interval = Math.max(1, prompt.interval || 5);
+    const interval = Math.max(1, prompt.interval || 5);
     let attempts = 0;
     const schedule = () => {
       if (stopped) return;

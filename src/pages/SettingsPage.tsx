@@ -97,7 +97,7 @@ export function SettingsPage({ session, onSignOut }: Props) {
                 <Palette size={21} /> Themes
               </h2>
             </div>
-            <div className="segmented" role="group" aria-label="Color mode">
+            <fieldset className="segmented" aria-label="Color mode">
               {modes.map((mode) => {
                 const Icon = mode.icon;
                 return (
@@ -112,7 +112,7 @@ export function SettingsPage({ session, onSignOut }: Props) {
                   </button>
                 );
               })}
-            </div>
+            </fieldset>
           </header>
 
           <p className="settings-card__lead">
@@ -120,7 +120,7 @@ export function SettingsPage({ session, onSignOut }: Props) {
             you are listening in.
           </p>
 
-          <div className="theme-grid" role="group" aria-label="Theme family">
+          <fieldset className="theme-grid" aria-label="Theme family">
             {THEMES.map((theme) => {
               const preview = resolvedMode === "light" ? theme.light : theme.dark;
               const active = appearance.theme === theme.id;
@@ -153,7 +153,7 @@ export function SettingsPage({ session, onSignOut }: Props) {
                 </button>
               );
             })}
-          </div>
+          </fieldset>
 
           <div className="settings-options">
             <div className="setting-row">
@@ -161,7 +161,7 @@ export function SettingsPage({ session, onSignOut }: Props) {
                 <strong>Density</strong>
                 <span>Comfortable room or more songs in view.</span>
               </div>
-              <div className="segmented segmented--small" role="group" aria-label="Interface density">
+              <fieldset className="segmented segmented--small" aria-label="Interface density">
                 <button
                   type="button"
                   className={appearance.density === "comfortable" ? "is-active" : ""}
@@ -176,7 +176,7 @@ export function SettingsPage({ session, onSignOut }: Props) {
                 >
                   Compact
                 </button>
-              </div>
+              </fieldset>
             </div>
             <div className="setting-row">
               <div>

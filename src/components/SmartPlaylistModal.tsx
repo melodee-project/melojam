@@ -57,6 +57,14 @@ export function SmartPlaylistModal({ mode, definition, onClose, onSaved }: Props
   const [pendingTemplate, setPendingTemplate] = useState<SmartPlaylistTemplate | null>(null);
   const queryRef = useRef<HTMLTextAreaElement>(null);
   const createAttempt = useRef<{ fingerprint: string; key: string } | null>(null);
+  const previewInputs = useRef({
+    title,
+    description,
+    visibility,
+    mqlQuery,
+    order,
+    maxTracks,
+  });
 
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
@@ -72,6 +80,18 @@ export function SmartPlaylistModal({ mode, definition, onClose, onSaved }: Props
   }, [mqlQuery]);
 
   useEffect(() => {
+    const previous = previewInputs.current;
+    if (
+      previous.title === title &&
+      previous.description === description &&
+      previous.visibility === visibility &&
+      previous.mqlQuery === mqlQuery &&
+      previous.order === order &&
+      previous.maxTracks === maxTracks
+    ) {
+      return;
+    }
+    previewInputs.current = { title, description, visibility, mqlQuery, order, maxTracks };
     setPreview(null);
     setPreviewError(null);
   }, [title, description, visibility, mqlQuery, order, maxTracks]);
@@ -183,13 +203,15 @@ export function SmartPlaylistModal({ mode, definition, onClose, onSaved }: Props
       setPreviewError("Add a name, a query, and a valid result limit first.");
       return;
     }
+    const parsedMaxTracks = parseMaxTracks(maxTracks);
+    if (parsedMaxTracks === null) return;
     setPreviewing(true);
     setPreviewError(null);
     setPreview(null);
     try {
       const policy: DynamicPlaylistResultPolicy = {
         order,
-        maxTracks: parseMaxTracks(maxTracks)!,
+        maxTracks: parsedMaxTracks,
       };
       const result = await playlistApi.previewDynamic({
         title: title.trim(),
@@ -345,7 +367,7 @@ export function SmartPlaylistModal({ mode, definition, onClose, onSaved }: Props
             <span className="field__label">
               Query <span className="field__optional">MQL / 1</span>
             </span>
-            <div className="smart-template-row" aria-label="Query templates">
+            <fieldset className="smart-template-row" aria-label="Query templates">
               {SMART_PLAYLIST_TEMPLATES.map((template) => (
                 <button
                   key={template.id}
@@ -357,7 +379,7 @@ export function SmartPlaylistModal({ mode, definition, onClose, onSaved }: Props
                   {template.label}
                 </button>
               ))}
-            </div>
+            </fieldset>
             {pendingTemplate ? (
               <div className="smart-template-confirm" role="status">
                 <span>Replace the current query with “{pendingTemplate.label}”?</span>
@@ -441,8 +463,10 @@ export function SmartPlaylistModal({ mode, definition, onClose, onSaved }: Props
                   </span>
                 ) : currentValidation ? (
                   <ul className="mql-validation__errors" role="alert">
-                    {currentValidation.errors.map((error, index) => (
-                      <li key={`${error.code}-${error.start}-${index}`}>{formatMqlError(mqlQuery, error)}</li>
+                    {currentValidation.errors.map((error) => (
+                      <li key={`${error.code}-${error.start}-${error.end}`}>
+                        {formatMqlError(mqlQuery, error)}
+                      </li>
                     ))}
                   </ul>
                 ) : liveValidation.isError ? (

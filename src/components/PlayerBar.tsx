@@ -119,7 +119,7 @@ export function PlayerBar() {
                 onClick={() => setNowPlayingOpen(true)}
                 aria-label="Open now playing"
               >
-                <Artwork {...artwork!} size={192} className="playerbar__art" priority />
+                {artwork ? <Artwork {...artwork} size={192} className="playerbar__art" priority /> : null}
               </button>
               <div className="playerbar__meta">
                 <button

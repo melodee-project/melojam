@@ -151,7 +151,7 @@ export function FeedbackControls({
 
   return (
     <div className={`feedback-controls feedback-controls--${variant} ${className}`} aria-busy={busy !== null}>
-      <div className="feedback-controls__toggles" role="group" aria-label={`Like or dislike ${name}`}>
+      <fieldset className="feedback-controls__toggles" aria-label={`Like or dislike ${name}`}>
         <button
           type="button"
           className={`feedback-toggle ${favorite ? "is-active" : ""}`}
@@ -184,7 +184,7 @@ export function FeedbackControls({
           )}
           {disliked ? "Disliked" : "Dislike"}
         </button>
-      </div>
+      </fieldset>
       {allowRating ? (
         <div className="feedback-controls__rating">
           {variant === "pill" ? <span className="feedback-controls__label">Your rating</span> : null}

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const { invokeMock } = vi.hoisted(() => ({ invokeMock: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: invokeMock }));
 
-import { ApiError, profileApi } from "./api";
+import { type ApiError, profileApi } from "./api";
 
 describe("profileApi", () => {
   beforeEach(() => {

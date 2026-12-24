@@ -109,7 +109,7 @@ export function LibraryPage() {
         </nav>
         <div className="library-toolbar__right">
           {tab === "tracks" ? (
-            <div className="sort-control" aria-label="Sort tracks">
+            <fieldset className="sort-control" aria-label="Sort tracks">
               {(["title", "artist", "release", "year"] as Sort[]).map((key) => (
                 <button
                   type="button"
@@ -128,7 +128,7 @@ export function LibraryPage() {
                   ) : null}
                 </button>
               ))}
-            </div>
+            </fieldset>
           ) : null}
           <span className="library-count">{count} loaded</span>
         </div>

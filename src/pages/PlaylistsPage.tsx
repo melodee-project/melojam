@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Globe2, ListMusic, LoaderCircle, Lock, Plus, Sparkles, X } from "lucide-react";
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Artwork } from "../components/Artwork";
 import { EmptyState, InlineError } from "../components/PageBits";
@@ -39,7 +39,7 @@ export function PlaylistsPage() {
     if (params.get("new") === "smart") setSmartCreateOpen(true);
   }, [params]);
 
-  function closeCreate() {
+  const closeCreate = useCallback(() => {
     setCreateOpen(false);
     setFormError(null);
     if (params.get("new") === "1") {
@@ -47,7 +47,7 @@ export function PlaylistsPage() {
       next.delete("new");
       setParams(next, { replace: true });
     }
-  }
+  }, [params, setParams]);
 
   function closeSmartCreate() {
     setSmartCreateOpen(false);
@@ -87,7 +87,7 @@ export function PlaylistsPage() {
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [createOpen]);
+  }, [createOpen, closeCreate]);
 
   const allPlaylists = playlists.data ?? [];
   const activeOwned = allPlaylists.filter((playlist) => playlist.owned);

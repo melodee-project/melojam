@@ -43,7 +43,10 @@ export function PlaylistPage() {
   const playTracks = usePlayerStore((state) => state.playTracks);
   const detail = useQuery({
     queryKey: ["playlist", playlistId],
-    queryFn: () => playlistApi.detail(playlistId!),
+    queryFn: () => {
+      if (!playlistId) throw new Error("Playlist id is missing.");
+      return playlistApi.detail(playlistId);
+    },
     enabled: Boolean(playlistId),
   });
 
@@ -524,6 +527,7 @@ function AddTracksModal({
     queryFn: () => catalogApi.search(deferred, null, "tracks", 30),
     enabled: deferred.length > 0,
   });
+  const searchTracks = search.data?.tracks ?? [];
 
   async function add(track: Track) {
     if (adding) return;
@@ -592,10 +596,10 @@ function AddTracksModal({
             </div>
           ) : search.isError ? (
             <InlineError message={errorMessage(search.error)} onRetry={() => void search.refetch()} />
-          ) : (search.data?.tracks.length ?? 0) === 0 ? (
+          ) : searchTracks.length === 0 ? (
             <p className="muted-copy">No tracks matched “{deferred}”.</p>
           ) : (
-            search.data!.tracks.map((track) => (
+            searchTracks.map((track) => (
               <div className="add-track-row" key={track.id}>
                 <Artwork {...trackArtwork(track)} size={96} className="add-track-row__art" />
                 <div className="add-track-row__copy">

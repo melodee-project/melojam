@@ -103,7 +103,10 @@ export function DynamicPlaylistPage({ detail }: { detail: PlaylistDetail }) {
 
   const evaluation = useQuery({
     queryKey: ["playlist-evaluation", playlistId, definition?.revision],
-    queryFn: () => playlistApi.evaluateAll(playlistId, definition!.revision, 100),
+    queryFn: () => {
+      if (!definition) throw new Error("Playlist definition is missing.");
+      return playlistApi.evaluateAll(playlistId, definition.revision, 100);
+    },
     enabled: Boolean(definition?.isActive && policy && definition.permissions.canEvaluate),
     staleTime: Infinity,
     gcTime: 10 * 60_000,
@@ -240,9 +243,7 @@ export function DynamicPlaylistPage({ detail }: { detail: PlaylistDetail }) {
   }
 
   const evaluationError =
-    definition && definition.isActive && policy && definition.permissions.canEvaluate
-      ? evaluation.error
-      : legacy.error;
+    definition?.isActive && policy && definition.permissions.canEvaluate ? evaluation.error : legacy.error;
   const loadingResults =
     metadata.isLoading ||
     (definition?.isActive && policy && evaluation.isLoading) ||

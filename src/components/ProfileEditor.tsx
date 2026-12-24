@@ -16,7 +16,7 @@ import {
   validateProfileDraft,
 } from "../lib/profile";
 import { notify } from "../lib/toast";
-import type { ProfileSettings, SessionInfo } from "../lib/types";
+import type { ProfileSettings, ProfileSettingsUpdate, SessionInfo } from "../lib/types";
 
 function profileErrorMessage(error: unknown): string {
   if (error instanceof ApiError && error.code === "reauthentication_required") {
@@ -99,7 +99,7 @@ export function ProfileEditor({ session }: Props) {
       setFormError(validation);
       return;
     }
-    let update;
+    let update: ProfileSettingsUpdate;
     try {
       update = buildProfileUpdate(settings, draft);
     } catch (error) {
