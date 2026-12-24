@@ -24,6 +24,7 @@ versions were not tagged or published.
 ### Security
 - Cached audio file names are now derived from a SHA-256 digest of the track and asset rather than including the server-supplied track id.
 - Artwork and avatar responses are size-checked while streaming and decoded under explicit dimension and allocation limits, so oversized or hostile images are rejected before being fully buffered or decoded.
+- The production Content Security Policy no longer permits connections to the local Vite development server; those origins are limited to development builds through `devCsp`.
 
 ## [2026.12.2] - 2026-12-23
 
