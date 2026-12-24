@@ -152,12 +152,7 @@ export type PlaylistDetail = Playlist & {
 };
 
 export type DynamicPlaylistOrder =
-  | "title_asc"
-  | "title_desc"
-  | "random"
-  | "play_count_desc"
-  | "last_played_desc"
-  | "rating_desc";
+  "title_asc" | "title_desc" | "random" | "play_count_desc" | "last_played_desc" | "rating_desc";
 
 export type DynamicPlaylistResultPolicy = {
   order: DynamicPlaylistOrder;
@@ -440,7 +435,6 @@ export type ServerCapabilities = {
   communityRatings?: boolean;
   favoritesReleases?: boolean;
 };
-
 
 export type NotificationMode = "backgroundOnly" | "always";
 

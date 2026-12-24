@@ -1,15 +1,15 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link, useNavigate } from "react-router-dom";
 import { ArrowRight, Play, Search, Shuffle, Sparkles, WandSparkles } from "lucide-react";
+import { Link, useNavigate } from "react-router-dom";
+import { Artwork } from "../components/Artwork";
+import { Avatar } from "../components/Avatar";
+import { EmptyState, InlineError } from "../components/PageBits";
+import { TrackCard } from "../components/TrackCard";
 import { catalogApi, trackToQueue } from "../lib/api";
 import { greeting } from "../lib/format";
 import { usePlayerStore } from "../lib/playerStore";
-import type { RecentTrack, Track } from "../lib/types";
 import { trackArtwork } from "../lib/trackDisplay";
-import { Avatar } from "../components/Avatar";
-import { Artwork } from "../components/Artwork";
-import { EmptyState, InlineError } from "../components/PageBits";
-import { TrackCard } from "../components/TrackCard";
+import type { RecentTrack, Track } from "../lib/types";
 
 type Props = {
   displayName: string;
@@ -72,12 +72,22 @@ export function HomePage({ displayName, avatarRevision }: Props) {
     <div className="page home-page">
       <section className="home-hero">
         <div className="home-hero__ambient" aria-hidden="true">
-          {featured ? <Artwork {...trackArtwork(featured)} size={256} className="home-hero__ambient-art" /> : null}
+          {featured ? (
+            <Artwork {...trackArtwork(featured)} size={256} className="home-hero__ambient-art" />
+          ) : null}
         </div>
         <div className="home-hero__copy">
           <div className="home-hero__hello">
-            <Avatar revision={avatarRevision} displayName={displayName} size={72} priority className="home-hero__avatar" />
-            <span>{greeting()}, {firstName}.</span>
+            <Avatar
+              revision={avatarRevision}
+              displayName={displayName}
+              size={72}
+              priority
+              className="home-hero__avatar"
+            />
+            <span>
+              {greeting()}, {firstName}.
+            </span>
           </div>
           <h1 className="home-hero__title">
             Press play.
@@ -90,7 +100,12 @@ export function HomePage({ displayName, avatarRevision }: Props) {
               : "Your server is ready. When music arrives in the library, it will be waiting for you here."}
           </p>
           <div className="home-hero__actions">
-            <button type="button" className="button button--primary" onClick={playSurprises} disabled={randomTracks.length === 0}>
+            <button
+              type="button"
+              className="button button--primary"
+              onClick={playSurprises}
+              disabled={randomTracks.length === 0}
+            >
               <Shuffle size={17} />
               Play something
             </button>
@@ -103,24 +118,45 @@ export function HomePage({ displayName, avatarRevision }: Props) {
         <div className="home-hero__feature">
           {featured ? (
             <>
-              <button type="button" className="home-hero__art-button" onClick={() => playOne(featured)} aria-label={`Play ${featured.title}`}>
-                <Artwork {...trackArtwork(featured)} size={640} className="home-hero__art" priority alt={`Cover for ${featured.title}`} />
-                <span className="home-hero__art-play"><Play size={25} fill="currentColor" /></span>
+              <button
+                type="button"
+                className="home-hero__art-button"
+                onClick={() => playOne(featured)}
+                aria-label={`Play ${featured.title}`}
+              >
+                <Artwork
+                  {...trackArtwork(featured)}
+                  size={640}
+                  className="home-hero__art"
+                  priority
+                  alt={`Cover for ${featured.title}`}
+                />
+                <span className="home-hero__art-play">
+                  <Play size={25} fill="currentColor" />
+                </span>
               </button>
               <div className="home-hero__feature-copy">
                 <span className="eyebrow eyebrow--muted">From the library</span>
                 <strong>{featured.title}</strong>
-                <span>{featured.artistName ?? "Unknown artist"}{featured.releaseYear ? ` · ${featured.releaseYear}` : ""}</span>
+                <span>
+                  {featured.artistName ?? "Unknown artist"}
+                  {featured.releaseYear ? ` · ${featured.releaseYear}` : ""}
+                </span>
               </div>
             </>
           ) : (
-            <div className="home-hero__empty-art" aria-hidden="true"><Sparkles size={44} /></div>
+            <div className="home-hero__empty-art" aria-hidden="true">
+              <Sparkles size={44} />
+            </div>
           )}
         </div>
       </section>
 
       {random.isError ? (
-        <InlineError message={random.error instanceof Error ? random.error.message : "Please try again."} onRetry={() => void random.refetch()} />
+        <InlineError
+          message={random.error instanceof Error ? random.error.message : "Please try again."}
+          onRetry={() => void random.refetch()}
+        />
       ) : null}
 
       {(recent.data?.items.length ?? 0) > 0 ? (
@@ -130,19 +166,34 @@ export function HomePage({ displayName, avatarRevision }: Props) {
               <span className="eyebrow eyebrow--muted">Pick up the thread</span>
               <h2 className="section-title">Recently played</h2>
             </div>
-            <Link to="/history" className="section-link">History &amp; stats <ArrowRight size={15} /></Link>
+            <Link to="/history" className="section-link">
+              History &amp; stats <ArrowRight size={15} />
+            </Link>
           </div>
           <div className="card-rail">
             {recent.data!.items.map((item) => {
               const track = recentToTrack(item);
               return (
                 <article className="track-card" key={`${item.trackId}-${item.lastPlayedAtMillis}`}>
-                  <button type="button" className="track-card__art-button" onClick={() => void playRecent(item)} aria-label={`Play ${item.title}`}>
-                    <Artwork {...trackArtwork({ id: item.trackId, releaseId: item.releaseId })} size={384} className="track-card__art" />
-                    <span className="track-card__play"><Play size={20} fill="currentColor" /></span>
+                  <button
+                    type="button"
+                    className="track-card__art-button"
+                    onClick={() => void playRecent(item)}
+                    aria-label={`Play ${item.title}`}
+                  >
+                    <Artwork
+                      {...trackArtwork({ id: item.trackId, releaseId: item.releaseId })}
+                      size={384}
+                      className="track-card__art"
+                    />
+                    <span className="track-card__play">
+                      <Play size={20} fill="currentColor" />
+                    </span>
                   </button>
                   <div className="track-card__copy">
-                    <button type="button" className="track-card__title" onClick={() => void playRecent(item)}>{track.title}</button>
+                    <button type="button" className="track-card__title" onClick={() => void playRecent(item)}>
+                      {track.title}
+                    </button>
                     <span className="track-card__artist">{track.artistName ?? "Unknown artist"}</span>
                   </div>
                 </article>
@@ -166,7 +217,9 @@ export function HomePage({ displayName, avatarRevision }: Props) {
         </div>
         {random.isLoading ? (
           <div className="card-rail" aria-hidden="true">
-            {Array.from({ length: 7 }).map((_, index) => <div className="track-card track-card--skeleton" key={index} />)}
+            {Array.from({ length: 7 }).map((_, index) => (
+              <div className="track-card track-card--skeleton" key={index} />
+            ))}
           </div>
         ) : randomTracks.length > 0 ? (
           <div className="card-rail">
@@ -190,11 +243,15 @@ export function HomePage({ displayName, avatarRevision }: Props) {
               <span className="eyebrow eyebrow--muted">On repeat</span>
               <h2 className="section-title">Favorite albums</h2>
             </div>
-            <Link to="/favorites" className="section-link">All favorites <ArrowRight size={15} /></Link>
+            <Link to="/favorites" className="section-link">
+              All favorites <ArrowRight size={15} />
+            </Link>
           </div>
           {favoriteReleases.isLoading ? (
             <div className="mini-grid" aria-hidden="true">
-              {Array.from({ length: 4 }).map((_, index) => <div className="release-card release-card--skeleton" key={index} />)}
+              {Array.from({ length: 4 }).map((_, index) => (
+                <div className="release-card release-card--skeleton" key={index} />
+              ))}
             </div>
           ) : (favoriteReleases.data?.items.length ?? 0) > 0 ? (
             <div className="mini-grid">
@@ -202,18 +259,24 @@ export function HomePage({ displayName, avatarRevision }: Props) {
                 <Link to={`/releases/${release.id}`} className="release-card" key={release.id}>
                   <Artwork kind="release" id={release.id} size={384} className="release-card__art" />
                   <strong>{release.title}</strong>
-                  <span>{release.mainArtist.name} · {release.originalYear}</span>
+                  <span>
+                    {release.mainArtist.name} · {release.originalYear}
+                  </span>
                 </Link>
               ))}
             </div>
           ) : (
             <div className="home-empty-card">
-              <div className="home-empty-card__icon"><Sparkles size={20} /></div>
+              <div className="home-empty-card__icon">
+                <Sparkles size={20} />
+              </div>
               <div>
                 <strong>Your favorite records will settle here.</strong>
                 <span>Tap the heart on an album and it will stay close at hand.</span>
               </div>
-              <Link to="/library/releases" className="text-button">Browse albums</Link>
+              <Link to="/library/releases" className="text-button">
+                Browse albums
+              </Link>
             </div>
           )}
         </section>
@@ -224,11 +287,15 @@ export function HomePage({ displayName, avatarRevision }: Props) {
               <span className="eyebrow eyebrow--muted">Close by</span>
               <h2 className="section-title">Favorite artists</h2>
             </div>
-            <Link to="/favorites" className="section-link">All favorites <ArrowRight size={15} /></Link>
+            <Link to="/favorites" className="section-link">
+              All favorites <ArrowRight size={15} />
+            </Link>
           </div>
           {favoriteArtists.isLoading ? (
             <div className="artist-strip" aria-hidden="true">
-              {Array.from({ length: 5 }).map((_, index) => <div className="artist-bubble artist-bubble--skeleton" key={index} />)}
+              {Array.from({ length: 5 }).map((_, index) => (
+                <div className="artist-bubble artist-bubble--skeleton" key={index} />
+              ))}
             </div>
           ) : (favoriteArtists.data?.items.length ?? 0) > 0 ? (
             <div className="artist-strip">
@@ -241,12 +308,16 @@ export function HomePage({ displayName, avatarRevision }: Props) {
             </div>
           ) : (
             <div className="home-empty-card">
-              <div className="home-empty-card__icon"><Sparkles size={20} /></div>
+              <div className="home-empty-card__icon">
+                <Sparkles size={20} />
+              </div>
               <div>
                 <strong>Keep the artists you return to.</strong>
                 <span>Favorite an artist and they will live right here.</span>
               </div>
-              <Link to="/library/artists" className="text-button">Browse artists</Link>
+              <Link to="/library/artists" className="text-button">
+                Browse artists
+              </Link>
             </div>
           )}
         </section>

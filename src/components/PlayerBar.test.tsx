@@ -1,8 +1,8 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PlayerBar } from "./PlayerBar";
 import { resetPlayerStore, usePlayerStore } from "../lib/playerStore";
+import { PlayerBar } from "./PlayerBar";
 
 vi.mock("./Artwork", () => ({ Artwork: () => <span data-testid="artwork" /> }));
 vi.mock("./NowPlayingOverlay", () => ({
@@ -12,8 +12,7 @@ vi.mock("./QueueDrawer", () => ({
   QueueDrawer: () => <div data-testid="queue" />,
 }));
 
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
-  true;
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const snapshot = {
   status: "playing",
@@ -62,8 +61,7 @@ describe("PlayerBar now playing toggle", () => {
     await act(async () => {
       root.render(<PlayerBar />);
     });
-    const button = () =>
-      container.querySelector<HTMLButtonElement>(".playerbar__expand");
+    const button = () => container.querySelector<HTMLButtonElement>(".playerbar__expand");
 
     expect(container.querySelector('[data-testid="now-playing"]')).toBeNull();
     expect(button()?.getAttribute("aria-label")).toBe("Now playing");

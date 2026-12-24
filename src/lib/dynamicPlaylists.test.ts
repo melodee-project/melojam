@@ -18,7 +18,9 @@ describe("dynamic playlist helpers", () => {
     expect(formatPlaylistCount(base)).toBe("1 song");
     expect(formatPlaylistCount({ ...base, count: 25, maxTracks: 25, hasMoreMatches: true })).toBe("25 songs");
     expect(formatPlaylistCount({ ...base, count: 0 })).toBe("0 songs");
-    expect(formatPlaylistCount({ count: 1000, hasMoreMatches: true, legacy: true, capped: true })).toBe("1000+ songs");
+    expect(formatPlaylistCount({ count: 1000, hasMoreMatches: true, legacy: true, capped: true })).toBe(
+      "1000+ songs",
+    );
   });
 
   it("labels result policies", () => {

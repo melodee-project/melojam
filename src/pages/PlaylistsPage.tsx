@@ -1,16 +1,16 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Globe2, ListMusic, LoaderCircle, Lock, Plus, Sparkles, X } from "lucide-react";
+import { type FormEvent, useEffect, useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Artwork } from "../components/Artwork";
+import { EmptyState, InlineError } from "../components/PageBits";
+import { SmartPlaylistModal } from "../components/SmartPlaylistModal";
 import { errorMessage, playlistApi } from "../lib/api";
 import { formatPlaylistCount } from "../lib/dynamicPlaylists";
 import { formatDate } from "../lib/format";
 import { notify } from "../lib/toast";
-import { useDynamicPlaylistCounts, type PlaylistCountQuery } from "../lib/useDynamicPlaylistCounts";
 import type { DynamicPlaylistDefinition, Playlist } from "../lib/types";
-import { Artwork } from "../components/Artwork";
-import { EmptyState, InlineError } from "../components/PageBits";
-import { SmartPlaylistModal } from "../components/SmartPlaylistModal";
+import { type PlaylistCountQuery, useDynamicPlaylistCounts } from "../lib/useDynamicPlaylistCounts";
 
 export function PlaylistsPage() {
   const [params, setParams] = useSearchParams();
@@ -93,20 +93,14 @@ export function PlaylistsPage() {
   const activeOwned = allPlaylists.filter((playlist) => playlist.owned);
   const activeOwnedIds = new Set(activeOwned.map((playlist) => playlist.id));
   const inactiveOwned = (inactiveDefinitions.data ?? [])
-    .filter(
-      (definition) =>
-        definition.managementScope === "personal" && !activeOwnedIds.has(definition.id),
-    )
+    .filter((definition) => definition.managementScope === "personal" && !activeOwnedIds.has(definition.id))
     .map(playlistFromDefinition);
   const inactiveIds = new Set(inactiveOwned.map((playlist) => playlist.id));
   const owned = [...activeOwned, ...inactiveOwned];
   const shared = allPlaylists.filter((playlist) => !playlist.owned && playlist.visibility === "public");
   const loading =
     playlists.isLoading ||
-    (!playlists.isError &&
-      activeOwned.length === 0 &&
-      shared.length === 0 &&
-      inactiveDefinitions.isLoading);
+    (!playlists.isError && activeOwned.length === 0 && shared.length === 0 && inactiveDefinitions.isLoading);
   const counts = useDynamicPlaylistCounts(allPlaylists);
 
   return (
@@ -114,7 +108,11 @@ export function PlaylistsPage() {
       <header className="page-hero">
         <div>
           <span className="eyebrow">For the right moment</span>
-          <h1>Playlists are<br /><em>little rooms.</em></h1>
+          <h1>
+            Playlists are
+            <br />
+            <em>little rooms.</em>
+          </h1>
           <p>Gather songs for a long drive, a slow Sunday, or let a smart rule find the right ones.</p>
         </div>
         <div className="page-hero__actions">
@@ -128,10 +126,12 @@ export function PlaylistsPage() {
       </header>
 
       {loading ? (
-        <div className="page-loading"><LoaderCircle size={20} className="spin" /> Fetching your playlists…</div>
+        <div className="page-loading">
+          <LoaderCircle size={20} className="spin" /> Fetching your playlists…
+        </div>
       ) : playlists.isError ? (
         <InlineError message={errorMessage(playlists.error)} onRetry={() => void playlists.refetch()} />
-      ) : (owned.length === 0 && shared.length === 0) ? (
+      ) : owned.length === 0 && shared.length === 0 ? (
         <EmptyState
           icon={<ListMusic size={28} />}
           title="No playlists yet"
@@ -203,14 +203,25 @@ export function PlaylistsPage() {
       ) : null}
 
       {createOpen ? (
-        <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && closeCreate()}>
+        <div
+          className="modal-backdrop"
+          role="presentation"
+          onMouseDown={(event) => event.target === event.currentTarget && closeCreate()}
+        >
           <section className="modal" role="dialog" aria-modal="true" aria-label="New playlist">
             <header className="modal__header">
               <div>
                 <span className="eyebrow eyebrow--muted">A new room</span>
-                <h2><Sparkles size={22} /> New playlist</h2>
+                <h2>
+                  <Sparkles size={22} /> New playlist
+                </h2>
               </div>
-              <button type="button" className="icon-button icon-button--soft" aria-label="Close" onClick={closeCreate}>
+              <button
+                type="button"
+                className="icon-button icon-button--soft"
+                aria-label="Close"
+                onClick={closeCreate}
+              >
                 <X size={18} />
               </button>
             </header>
@@ -227,7 +238,9 @@ export function PlaylistsPage() {
                 />
               </label>
               <label className="field">
-                <span className="field__label">Description <span className="field__optional">optional</span></span>
+                <span className="field__label">
+                  Description <span className="field__optional">optional</span>
+                </span>
                 <textarea
                   className="input textarea"
                   value={description}
@@ -240,19 +253,39 @@ export function PlaylistsPage() {
               <div className="field">
                 <span className="field__label">Who can see it?</span>
                 <div className="choice-row">
-                  <button type="button" className={`choice-card ${visibility === "private" ? "is-active" : ""}`} onClick={() => setVisibility("private")}>
+                  <button
+                    type="button"
+                    className={`choice-card ${visibility === "private" ? "is-active" : ""}`}
+                    onClick={() => setVisibility("private")}
+                  >
                     <Lock size={17} />
-                    <span><strong>Private</strong><small>Only you</small></span>
+                    <span>
+                      <strong>Private</strong>
+                      <small>Only you</small>
+                    </span>
                   </button>
-                  <button type="button" className={`choice-card ${visibility === "public" ? "is-active" : ""}`} onClick={() => setVisibility("public")}>
+                  <button
+                    type="button"
+                    className={`choice-card ${visibility === "public" ? "is-active" : ""}`}
+                    onClick={() => setVisibility("public")}
+                  >
                     <Globe2 size={17} />
-                    <span><strong>Public</strong><small>Anyone on this server</small></span>
+                    <span>
+                      <strong>Public</strong>
+                      <small>Anyone on this server</small>
+                    </span>
                   </button>
                 </div>
               </div>
-              {formError ? <div className="form-notice form-notice--error" role="alert">{formError}</div> : null}
+              {formError ? (
+                <div className="form-notice form-notice--error" role="alert">
+                  {formError}
+                </div>
+              ) : null}
               <div className="modal__actions">
-                <button type="button" className="button button--quiet" onClick={closeCreate}>Cancel</button>
+                <button type="button" className="button button--quiet" onClick={closeCreate}>
+                  Cancel
+                </button>
                 <button type="submit" className="button button--primary" disabled={!title.trim() || busy}>
                   {busy ? <LoaderCircle size={17} className="spin" /> : <Plus size={17} />}
                   Create playlist
@@ -318,7 +351,9 @@ function PlaylistCard({
       </div>
       <span className="playlist-card__desc">{playlist.description || "No description yet."}</span>
       <span className="playlist-card__meta" title={countTitle}>
-        {countLabel} · {playlist.kind === "static" ? "Playlist" : playlist.kind === "dynamic" ? "Smart playlist" : "Concert"} · Updated {formatDate(playlist.updatedAtMillis)}
+        {countLabel} ·{" "}
+        {playlist.kind === "static" ? "Playlist" : playlist.kind === "dynamic" ? "Smart playlist" : "Concert"}{" "}
+        · Updated {formatDate(playlist.updatedAtMillis)}
       </span>
     </Link>
   );

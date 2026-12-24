@@ -1,20 +1,13 @@
+import { ChevronDown, ListMusic, Pause, Play, SkipBack, SkipForward } from "lucide-react";
 import { useEffect } from "react";
 import { Link } from "react-router-dom";
-import {
-  ChevronDown,
-  ListMusic,
-  Pause,
-  Play,
-  SkipBack,
-  SkipForward,
-} from "lucide-react";
 import { useAccountStore } from "../lib/account";
 import { usePlayerStore } from "../lib/playerStore";
+import { trackArtist, trackArtwork } from "../lib/trackDisplay";
 import { Artwork } from "./Artwork";
 import { Avatar } from "./Avatar";
 import { FeedbackControls } from "./FeedbackControls";
 import { ReleaseYear } from "./ReleaseYear";
-import { trackArtist, trackArtwork } from "../lib/trackDisplay";
 
 type Props = {
   onClose: () => void;
@@ -59,7 +52,12 @@ export function NowPlayingOverlay({ onClose, onOpenQueue }: Props) {
             <ListMusic size={17} />
             Queue {snapshot?.queueLength ? <span className="count-chip">{snapshot.queueLength}</span> : null}
           </button>
-          <button type="button" className="icon-button icon-button--soft" aria-label="Close now playing" onClick={onClose}>
+          <button
+            type="button"
+            className="icon-button icon-button--soft"
+            aria-label="Close now playing"
+            onClick={onClose}
+          >
             <ChevronDown size={20} />
           </button>
         </div>
@@ -94,7 +92,11 @@ export function NowPlayingOverlay({ onClose, onOpenQueue }: Props) {
             {track.releaseId && track.releaseTitle ? (
               <>
                 <span className="dot-separator">·</span>
-                <Link to={`/releases/${track.releaseId}`} onClick={onClose} className="text-link text-link--muted">
+                <Link
+                  to={`/releases/${track.releaseId}`}
+                  onClick={onClose}
+                  className="text-link text-link--muted"
+                >
                   {track.releaseTitle}
                 </Link>
                 <ReleaseYear year={track.releaseYear} />
@@ -113,13 +115,36 @@ export function NowPlayingOverlay({ onClose, onOpenQueue }: Props) {
           />
 
           <div className="now-playing__transport">
-            <button type="button" className="circle-button circle-button--large circle-button--ghost" aria-label="Previous track" onClick={() => void previous()} disabled={!snapshot?.canGoPrevious}>
+            <button
+              type="button"
+              className="circle-button circle-button--large circle-button--ghost"
+              aria-label="Previous track"
+              onClick={() => void previous()}
+              disabled={!snapshot?.canGoPrevious}
+            >
               <SkipBack size={25} fill="currentColor" />
             </button>
-            <button type="button" className="circle-button circle-button--hero" aria-label={snapshot?.isPlaying ? "Pause" : "Play"} onClick={() => void toggle()}>
-              {loading ? <span className="spinner spinner--light" /> : snapshot?.isPlaying ? <Pause size={28} fill="currentColor" /> : <Play size={28} fill="currentColor" />}
+            <button
+              type="button"
+              className="circle-button circle-button--hero"
+              aria-label={snapshot?.isPlaying ? "Pause" : "Play"}
+              onClick={() => void toggle()}
+            >
+              {loading ? (
+                <span className="spinner spinner--light" />
+              ) : snapshot?.isPlaying ? (
+                <Pause size={28} fill="currentColor" />
+              ) : (
+                <Play size={28} fill="currentColor" />
+              )}
             </button>
-            <button type="button" className="circle-button circle-button--large circle-button--ghost" aria-label="Next track" onClick={() => void next()} disabled={!snapshot?.canGoNext}>
+            <button
+              type="button"
+              className="circle-button circle-button--large circle-button--ghost"
+              aria-label="Next track"
+              onClick={() => void next()}
+              disabled={!snapshot?.canGoNext}
+            >
               <SkipForward size={25} fill="currentColor" />
             </button>
           </div>
@@ -143,7 +168,9 @@ export function NowPlayingOverlay({ onClose, onOpenQueue }: Props) {
             <div className="now-playing__aside-rule" />
             <p>
               {snapshot?.shuffle ? "Shuffle is on." : "Queue is playing in order."}{" "}
-              {snapshot?.queueLength ? `${snapshot.queueLength} ${snapshot.queueLength === 1 ? "song" : "songs"} in this queue.` : ""}
+              {snapshot?.queueLength
+                ? `${snapshot.queueLength} ${snapshot.queueLength === 1 ? "song" : "songs"} in this queue.`
+                : ""}
             </p>
             <button type="button" className="text-button" onClick={onOpenQueue}>
               Open the queue

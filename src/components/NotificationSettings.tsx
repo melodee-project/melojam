@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
 import { LoaderCircle, Send } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
 import { errorMessage, notificationApi } from "../lib/api";
 import { usePlayerStore } from "../lib/playerStore";
 import { notify } from "../lib/toast";
@@ -92,7 +92,9 @@ export function NotificationSettings() {
         <div className="setting-row">
           <div>
             <strong>New track notifications</strong>
-            <span>Show a native desktop notification when a new track starts playing. Off until you enable it.</span>
+            <span>
+              Show a native desktop notification when a new track starts playing. Off until you enable it.
+            </span>
           </div>
           <button
             type="button"
@@ -109,7 +111,10 @@ export function NotificationSettings() {
         <div className="setting-row">
           <div>
             <strong>When to notify</strong>
-            <span>Background only suppresses notifications while MeloJam is focused. Choose Always to see them while looking at MeloJam.</span>
+            <span>
+              Background only suppresses notifications while MeloJam is focused. Choose Always to see them
+              while looking at MeloJam.
+            </span>
           </div>
           <div className="segmented segmented--small" role="group" aria-label="Notification timing">
             <button
@@ -134,7 +139,11 @@ export function NotificationSettings() {
         </div>
       </div>
 
-      {error ? <p className="profile-error" role="alert">{error}</p> : null}
+      {error ? (
+        <p className="profile-error" role="alert">
+          {error}
+        </p>
+      ) : null}
 
       <div className="profile-actions">
         <button
@@ -149,9 +158,9 @@ export function NotificationSettings() {
       </div>
 
       <p className="settings-card__note">
-        Notifications are delivered by your desktop. On Linux, MeloJam includes the current cover artwork when the
-        notification daemon supports freedesktop image hints; macOS and Windows use their native notification
-        centres, where system settings control permissions and Do Not Disturb.
+        Notifications are delivered by your desktop. On Linux, MeloJam includes the current cover artwork when
+        the notification daemon supports freedesktop image hints; macOS and Windows use their native
+        notification centres, where system settings control permissions and Do Not Disturb.
       </p>
     </div>
   );

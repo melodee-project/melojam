@@ -1,28 +1,19 @@
-import { useEffect, useState, type ChangeEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  Copy,
-  ExternalLink,
-  Globe2,
-  LoaderCircle,
-  Save,
-  Trash2,
-  Upload,
-  UserRound,
-} from "lucide-react";
-import { ApiError, auth, errorMessage, profileApi } from "../lib/api";
+import { Copy, ExternalLink, Globe2, LoaderCircle, Save, Trash2, Upload, UserRound } from "lucide-react";
+import { type ChangeEvent, useEffect, useState } from "react";
 import { useAccountStore } from "../lib/account";
+import { ApiError, auth, errorMessage, profileApi } from "../lib/api";
 import { copyText } from "../lib/clipboard";
 import { clearAvatarMemoryCache } from "../lib/mediaCache";
 import {
   buildProfileUpdate,
   formatByteLimit,
-  profileDraft,
   PROFILE_LIMITS,
+  type ProfileDraft,
+  profileDraft,
   resolveAvatarMaxBytes,
   validateAvatarSize,
   validateProfileDraft,
-  type ProfileDraft,
 } from "../lib/profile";
 import { notify } from "../lib/toast";
 import type { ProfileSettings, SessionInfo } from "../lib/types";
@@ -250,7 +241,11 @@ export function ProfileEditor({ session }: Props) {
         </p>
         <div className="profile-actions">
           {!forbidden ? (
-            <button type="button" className="button button--quiet" onClick={() => void settingsQuery.refetch()}>
+            <button
+              type="button"
+              className="button button--quiet"
+              onClick={() => void settingsQuery.refetch()}
+            >
               Try again
             </button>
           ) : null}
@@ -277,7 +272,9 @@ export function ProfileEditor({ session }: Props) {
       >
         <div className="profile-section-head">
           <span className="eyebrow eyebrow--muted">Profile</span>
-          <h3><UserRound size={18} /> Your details</h3>
+          <h3>
+            <UserRound size={18} /> Your details
+          </h3>
         </div>
 
         <label className="profile-field">
@@ -381,7 +378,11 @@ export function ProfileEditor({ session }: Props) {
           </button>
         </div>
 
-        {formError ? <p className="profile-error" role="alert">{formError}</p> : null}
+        {formError ? (
+          <p className="profile-error" role="alert">
+            {formError}
+          </p>
+        ) : null}
 
         <div className="profile-actions">
           <button type="submit" className="button button--primary" disabled={saving}>
@@ -394,7 +395,9 @@ export function ProfileEditor({ session }: Props) {
       <div className="profile-side">
         <div className="profile-section-head">
           <span className="eyebrow eyebrow--muted">Public link</span>
-          <h3><Globe2 size={18} /> {draft.isPublic ? "Your profile is public" : "Your profile is private"}</h3>
+          <h3>
+            <Globe2 size={18} /> {draft.isPublic ? "Your profile is public" : "Your profile is private"}
+          </h3>
         </div>
         <p className="settings-card__note">
           {draft.isPublic

@@ -37,9 +37,7 @@ describe("profileApi", () => {
       status: 422,
       data: { error: { code: "invalid_input", message: "websiteUrl must use http or https" } },
     });
-    await expect(
-      profileApi.updateSettings({ websiteUrl: "javascript:alert(1)" }),
-    ).rejects.toMatchObject({
+    await expect(profileApi.updateSettings({ websiteUrl: "javascript:alert(1)" })).rejects.toMatchObject({
       name: "ApiError",
       status: 422,
       code: "invalid_input",

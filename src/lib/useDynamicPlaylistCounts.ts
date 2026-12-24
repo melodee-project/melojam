@@ -1,5 +1,5 @@
+import { type UseQueryResult, useQueries } from "@tanstack/react-query";
 import { useMemo } from "react";
-import { useQueries, type UseQueryResult } from "@tanstack/react-query";
 import { playlistApi } from "./api";
 import type { Playlist, PlaylistCount } from "./types";
 
@@ -12,10 +12,7 @@ export type PlaylistCountQuery = UseQueryResult<PlaylistCount, Error>;
  * serialized by playlistApi to avoid exhausting evaluation session limits.
  */
 export function useDynamicPlaylistCounts(playlists: Playlist[]): Map<string, PlaylistCountQuery> {
-  const dynamic = useMemo(
-    () => playlists.filter((playlist) => playlist.kind === "dynamic"),
-    [playlists],
-  );
+  const dynamic = useMemo(() => playlists.filter((playlist) => playlist.kind === "dynamic"), [playlists]);
   const queries = useQueries({
     queries: dynamic.map((playlist) => ({
       queryKey: ["playlist-count", playlist.id, playlist.revision],

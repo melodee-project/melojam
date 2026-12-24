@@ -1,5 +1,3 @@
-import { useEffect, useMemo, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
@@ -13,26 +11,20 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { errorMessage, playlistApi } from "../lib/api";
-import {
-  formatResultOrder,
-  pluralizeSongs,
-} from "../lib/dynamicPlaylists";
-import { formatDate, formatDuration } from "../lib/format";
-import { usePlayerStore } from "../lib/playerStore";
-import { notify } from "../lib/toast";
-import type {
-  PlaylistDetail,
-  PlaylistEvaluationItem,
-  QueueTrack,
-  Track,
-} from "../lib/types";
+import { useEffect, useMemo, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import { Artwork } from "../components/Artwork";
-import { trackArtwork } from "../lib/trackDisplay";
 import { EmptyState, InlineError } from "../components/PageBits";
 import { ReleaseYear } from "../components/ReleaseYear";
 import { SmartPlaylistModal } from "../components/SmartPlaylistModal";
 import { TrackMenu } from "../components/TrackMenu";
+import { errorMessage, playlistApi } from "../lib/api";
+import { formatResultOrder, pluralizeSongs } from "../lib/dynamicPlaylists";
+import { formatDate, formatDuration } from "../lib/format";
+import { usePlayerStore } from "../lib/playerStore";
+import { notify } from "../lib/toast";
+import { trackArtwork } from "../lib/trackDisplay";
+import type { PlaylistDetail, PlaylistEvaluationItem, QueueTrack, Track } from "../lib/types";
 
 type DynamicRow = {
   key: string;
@@ -179,7 +171,10 @@ export function DynamicPlaylistPage({ detail }: { detail: PlaylistDetail }) {
     }
     const queue = playableRows.map(rowToQueue);
     const start = startKey
-      ? Math.max(0, playableRows.findIndex((row) => row.key === startKey))
+      ? Math.max(
+          0,
+          playableRows.findIndex((row) => row.key === startKey),
+        )
       : 0;
     void playTracks(queue, start);
   }
@@ -255,14 +250,23 @@ export function DynamicPlaylistPage({ detail }: { detail: PlaylistDetail }) {
 
   return (
     <div className="page playlist-page smart-playlist-page">
-      <Link to="/playlists" className="back-link"><ArrowLeft size={16} /> Playlists</Link>
+      <Link to="/playlists" className="back-link">
+        <ArrowLeft size={16} /> Playlists
+      </Link>
 
       <header className="playlist-hero">
         <div className="playlist-hero__wash" aria-hidden="true">
           <Artwork kind="playlist" id={detail.id} size={256} className="playlist-hero__wash-art" />
         </div>
         <div className="playlist-hero__art-wrap">
-          <Artwork kind="playlist" id={detail.id} size={640} className="playlist-hero__art" priority alt={`Cover for ${detail.title}`} />
+          <Artwork
+            kind="playlist"
+            id={detail.id}
+            size={640}
+            className="playlist-hero__art"
+            priority
+            alt={`Cover for ${detail.title}`}
+          />
         </div>
         <div className="playlist-hero__copy">
           <span className="eyebrow">
@@ -272,10 +276,21 @@ export function DynamicPlaylistPage({ detail }: { detail: PlaylistDetail }) {
           <h1>{detail.title}</h1>
           {detail.description ? <p className="playlist-hero__description">{detail.description}</p> : null}
           <div className="playlist-hero__meta">
-            <span title={policy ? `Result policy: ${formatResultOrder(policy.order)}, maximum ${policy.maxTracks} songs.` : undefined}>
+            <span
+              title={
+                policy
+                  ? `Result policy: ${formatResultOrder(policy.order)}, maximum ${policy.maxTracks} songs.`
+                  : undefined
+              }
+            >
               {countLabel}
             </span>
-            {!detail.owned ? <><span className="dot-separator">·</span><span>Shared with you</span></> : null}
+            {!detail.owned ? (
+              <>
+                <span className="dot-separator">·</span>
+                <span>Shared with you</span>
+              </>
+            ) : null}
             <span className="dot-separator">·</span>
             <span>Updated {formatDate(detail.updatedAtMillis)}</span>
           </div>
@@ -287,11 +302,19 @@ export function DynamicPlaylistPage({ detail }: { detail: PlaylistDetail }) {
                 <code>{definition.mqlQuery ?? detail.mqlQuery ?? "—"}</code>
               </div>
               <div className="smart-playlist-summary__meta">
-                <span className="soft-badge">{policy ? formatResultOrder(policy.order) : "Legacy title order"}</span>
-                <span className="soft-badge">{policy ? `Up to ${policy.maxTracks} songs` : "No result cap"}</span>
-                {evaluation.data?.hasMoreMatches ? <span className="soft-badge">More matches beyond cap</span> : null}
+                <span className="soft-badge">
+                  {policy ? formatResultOrder(policy.order) : "Legacy title order"}
+                </span>
+                <span className="soft-badge">
+                  {policy ? `Up to ${policy.maxTracks} songs` : "No result cap"}
+                </span>
+                {evaluation.data?.hasMoreMatches ? (
+                  <span className="soft-badge">More matches beyond cap</span>
+                ) : null}
                 {legacy.data?.capped ? <span className="soft-badge">First 1000 results shown</span> : null}
-                {policy && definition.isActive && !definition.permissions.canEvaluate ? <span className="soft-badge">Evaluation unavailable</span> : null}
+                {policy && definition.isActive && !definition.permissions.canEvaluate ? (
+                  <span className="soft-badge">Evaluation unavailable</span>
+                ) : null}
               </div>
             </div>
           ) : null}
@@ -299,10 +322,20 @@ export function DynamicPlaylistPage({ detail }: { detail: PlaylistDetail }) {
           <div className="detail-actions">
             {active ? (
               <>
-                <button type="button" className="button button--primary" onClick={() => play()} disabled={playableRows.length === 0}>
+                <button
+                  type="button"
+                  className="button button--primary"
+                  onClick={() => play()}
+                  disabled={playableRows.length === 0}
+                >
                   <Play size={18} fill="currentColor" /> Play
                 </button>
-                <button type="button" className="button button--quiet" onClick={() => void shufflePlay()} disabled={playableRows.length === 0}>
+                <button
+                  type="button"
+                  className="button button--quiet"
+                  onClick={() => void shufflePlay()}
+                  disabled={playableRows.length === 0}
+                >
                   <Shuffle size={17} /> Shuffle
                 </button>
                 {definition ? (
@@ -311,15 +344,25 @@ export function DynamicPlaylistPage({ detail }: { detail: PlaylistDetail }) {
                     className="button button--quiet"
                     onClick={() => void refreshResults()}
                     disabled={loadingResults}
-                    title={policy?.order === "random" ? "Stable order for one evaluation; starts a new shuffle." : "Evaluate the current definition again."}
+                    title={
+                      policy?.order === "random"
+                        ? "Stable order for one evaluation; starts a new shuffle."
+                        : "Evaluate the current definition again."
+                    }
                   >
                     <RefreshCw size={16} /> {refreshLabel}
                   </button>
                 ) : null}
               </>
             ) : canActivate ? (
-              <button type="button" className="button button--primary" onClick={() => void toggleActive()} disabled={busy}>
-                {busy ? <LoaderCircle size={17} className="spin" /> : <Power size={17} />} Activate smart playlist
+              <button
+                type="button"
+                className="button button--primary"
+                onClick={() => void toggleActive()}
+                disabled={busy}
+              >
+                {busy ? <LoaderCircle size={17} className="spin" /> : <Power size={17} />} Activate smart
+                playlist
               </button>
             ) : null}
             {canEdit ? (
@@ -332,12 +375,11 @@ export function DynamicPlaylistPage({ detail }: { detail: PlaylistDetail }) {
       </header>
 
       {metadata.isError ? (
-        <InlineError
-          message={errorMessage(metadata.error)}
-          onRetry={() => void metadata.refetch()}
-        />
+        <InlineError message={errorMessage(metadata.error)} onRetry={() => void metadata.refetch()} />
       ) : metadata.isLoading ? (
-        <div className="page-loading"><LoaderCircle size={20} className="spin" /> Preparing the smart playlist…</div>
+        <div className="page-loading">
+          <LoaderCircle size={20} className="spin" /> Preparing the smart playlist…
+        </div>
       ) : definition && !definition.isActive ? (
         <EmptyState
           icon={<Power size={28} />}
@@ -351,12 +393,11 @@ export function DynamicPlaylistPage({ detail }: { detail: PlaylistDetail }) {
           message="The server has not granted permission to evaluate this smart playlist."
         />
       ) : loadingResults ? (
-        <div className="page-loading"><LoaderCircle size={20} className="spin" /> Evaluating the smart playlist…</div>
+        <div className="page-loading">
+          <LoaderCircle size={20} className="spin" /> Evaluating the smart playlist…
+        </div>
       ) : evaluationError ? (
-        <InlineError
-          message={errorMessage(evaluationError)}
-          onRetry={() => void refreshResults()}
-        />
+        <InlineError message={errorMessage(evaluationError)} onRetry={() => void refreshResults()} />
       ) : rows.length === 0 ? (
         <EmptyState
           icon={<ListMusic size={28} />}
@@ -377,7 +418,8 @@ export function DynamicPlaylistPage({ detail }: { detail: PlaylistDetail }) {
         <>
           {!policy ? (
             <p className="smart-playlist-legacy-note">
-              This definition has no explicit result policy, so it is shown in legacy title order. Edit it to choose an order and maximum size.
+              This definition has no explicit result policy, so it is shown in legacy title order. Edit it to
+              choose an order and maximum size.
             </p>
           ) : null}
           <section className="playlist-tracklist" aria-label="Smart playlist tracks">
@@ -397,10 +439,7 @@ export function DynamicPlaylistPage({ detail }: { detail: PlaylistDetail }) {
                   ? "Evaluated for your account"
                   : "Smart playlist result";
               return (
-                <div
-                  className={`playlist-row ${row.available ? "" : "is-unavailable"}`}
-                  key={row.key}
-                >
+                <div className={`playlist-row ${row.available ? "" : "is-unavailable"}`} key={row.key}>
                   <span />
                   <button
                     type="button"
@@ -412,7 +451,11 @@ export function DynamicPlaylistPage({ detail }: { detail: PlaylistDetail }) {
                     <span>{row.ordinal}</span>
                     {row.available ? <Play size={14} fill="currentColor" /> : null}
                   </button>
-                  <Artwork {...trackArtwork({ id: row.trackId, releaseId: row.releaseId })} size={96} className="playlist-row__art" />
+                  <Artwork
+                    {...trackArtwork({ id: row.trackId, releaseId: row.releaseId })}
+                    size={96}
+                    className="playlist-row__art"
+                  />
                   <div className="playlist-row__main">
                     <button
                       type="button"
@@ -427,9 +470,7 @@ export function DynamicPlaylistPage({ detail }: { detail: PlaylistDetail }) {
                       {row.available ? (
                         <>
                           <span className="release-line__title">{sublabel}</span>
-                          {row.artistName && row.releaseTitle ? (
-                            <ReleaseYear year={row.releaseYear} />
-                          ) : null}
+                          {row.artistName && row.releaseTitle ? <ReleaseYear year={row.releaseYear} /> : null}
                         </>
                       ) : (
                         <span className="release-line__title">Unavailable on this server</span>
@@ -455,7 +496,11 @@ export function DynamicPlaylistPage({ detail }: { detail: PlaylistDetail }) {
             </button>
           ) : null}
           {canDelete ? (
-            <button type="button" className="text-button text-button--danger" onClick={() => setDeleteOpen(true)}>
+            <button
+              type="button"
+              className="text-button text-button--danger"
+              onClick={() => setDeleteOpen(true)}
+            >
               <Trash2 size={14} /> Delete this smart playlist
             </button>
           ) : null}
@@ -481,20 +526,47 @@ export function DynamicPlaylistPage({ detail }: { detail: PlaylistDetail }) {
       ) : null}
 
       {deleteOpen ? (
-        <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && setDeleteOpen(false)}>
-          <section className="modal modal--small" role="dialog" aria-modal="true" aria-label="Delete smart playlist">
+        <div
+          className="modal-backdrop"
+          role="presentation"
+          onMouseDown={(event) => event.target === event.currentTarget && setDeleteOpen(false)}
+        >
+          <section
+            className="modal modal--small"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Delete smart playlist"
+          >
             <header className="modal__header">
               <div>
                 <span className="eyebrow eyebrow--muted">A difficult decision</span>
                 <h2>Delete “{detail.title}”?</h2>
               </div>
-              <button type="button" className="icon-button icon-button--soft" aria-label="Close" onClick={() => setDeleteOpen(false)}><X size={18} /></button>
+              <button
+                type="button"
+                className="icon-button icon-button--soft"
+                aria-label="Close"
+                onClick={() => setDeleteOpen(false)}
+              >
+                <X size={18} />
+              </button>
             </header>
-            <p className="modal__lead">The smart playlist will be removed. Its rule is discarded; your music and listening history are kept.</p>
+            <p className="modal__lead">
+              The smart playlist will be removed. Its rule is discarded; your music and listening history are
+              kept.
+            </p>
             <div className="modal__actions">
-              <button type="button" className="button button--quiet" onClick={() => setDeleteOpen(false)}>Keep it</button>
-              <button type="button" className="button button--danger" disabled={busy} onClick={() => void deleteSmartPlaylist()}>
-                {busy ? <LoaderCircle size={17} className="spin" /> : <Trash2 size={16} />} Delete smart playlist
+              <button type="button" className="button button--quiet" onClick={() => setDeleteOpen(false)}>
+                Keep it
+              </button>
+              <button
+                type="button"
+                className="button button--danger"
+                disabled={busy}
+                onClick={() => void deleteSmartPlaylist()}
+              >
+                {busy ? <LoaderCircle size={17} className="spin" /> : <Trash2 size={16} />} Delete smart
+                playlist
               </button>
             </div>
           </section>

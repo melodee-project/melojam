@@ -68,7 +68,11 @@ describe("dynamic playlist API", () => {
           data: { evaluated: { items: [track("t1", "One")], nextCursor: "next" } },
         };
       }
-      if (args.method === "GET" && args.path.includes("/api/v1/playlists/legacy-1?") && args.path.includes("cursor=next")) {
+      if (
+        args.method === "GET" &&
+        args.path.includes("/api/v1/playlists/legacy-1?") &&
+        args.path.includes("cursor=next")
+      ) {
         return {
           status: 200,
           data: { evaluated: { items: [track("t2", "Two")], nextCursor: null } },
@@ -168,7 +172,11 @@ describe("dynamic playlist API", () => {
       if (args.method === "GET" && args.path.endsWith("/api/v1/playlist-evaluations/e3/snapshot")) {
         return { status: 403, data: { error: { code: "forbidden", message: "not allowed" } } };
       }
-      if (args.method === "GET" && args.path.includes("/api/v1/playlist-evaluations/e3?") && args.path.includes("cursor=page-2")) {
+      if (
+        args.method === "GET" &&
+        args.path.includes("/api/v1/playlist-evaluations/e3?") &&
+        args.path.includes("cursor=page-2")
+      ) {
         return {
           status: 200,
           data: {

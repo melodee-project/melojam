@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
 import { LoaderCircle } from "lucide-react";
+import type { ReactNode } from "react";
 
 export function EmptyState({
   icon,
@@ -27,7 +27,9 @@ export function EmptyState({
 export function LoadingBlock({ label = "Loading…", rows = 3 }: { label?: string; rows?: number }) {
   return (
     <div className="loading-block" aria-live="polite">
-      <span className="loading-block__spinner"><LoaderCircle size={17} className="spin" /></span>
+      <span className="loading-block__spinner">
+        <LoaderCircle size={17} className="spin" />
+      </span>
       <span>{label}</span>
       <div className="loading-block__rows" aria-hidden="true">
         {Array.from({ length: rows }).map((_, index) => (
@@ -38,13 +40,7 @@ export function LoadingBlock({ label = "Loading…", rows = 3 }: { label?: strin
   );
 }
 
-export function InlineError({
-  message,
-  onRetry,
-}: {
-  message: string;
-  onRetry?: () => void;
-}) {
+export function InlineError({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
     <div className="inline-error" role="alert">
       <div>

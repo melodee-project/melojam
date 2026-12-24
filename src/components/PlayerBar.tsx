@@ -1,4 +1,3 @@
-import { useEffect, useState, type CSSProperties } from "react";
 import {
   ListMusic,
   Maximize2,
@@ -13,6 +12,7 @@ import {
   Volume2,
   VolumeX,
 } from "lucide-react";
+import { type CSSProperties, useEffect, useState } from "react";
 import { formatDuration } from "../lib/format";
 import { mediaKeyAction } from "../lib/mediaKeys";
 import { usePlayerStore } from "../lib/playerStore";
@@ -61,8 +61,7 @@ export function PlayerBar() {
       const target = event.target as HTMLElement | null;
       const interactive =
         target &&
-        (["INPUT", "TEXTAREA", "SELECT", "BUTTON", "A"].includes(target.tagName) ||
-          target.isContentEditable);
+        (["INPUT", "TEXTAREA", "SELECT", "BUTTON", "A"].includes(target.tagName) || target.isContentEditable);
       if (event.code === "Space" && !interactive && !event.metaKey && !event.ctrlKey && !event.altKey) {
         event.preventDefault();
         if (usePlayerStore.getState().snapshot?.currentTrack) void toggle();
@@ -74,10 +73,7 @@ export function PlayerBar() {
           if (action === "toggle") void toggle();
           else if (action === "next") void next();
           else if (action === "previous") void previous();
-          else if (
-            action === "stop" &&
-            usePlayerStore.getState().snapshot?.isPlaying
-          ) {
+          else if (action === "stop" && usePlayerStore.getState().snapshot?.isPlaying) {
             void toggle();
           }
         }
@@ -146,7 +142,9 @@ export function PlayerBar() {
             </>
           ) : (
             <div className="playerbar__idle">
-              <span className="playerbar__idle-mark"><img src="/logo.png" alt="" /></span>
+              <span className="playerbar__idle-mark">
+                <img src="/logo.png" alt="" />
+              </span>
               <div>
                 <strong>Nothing playing</strong>
                 <span>Pick a record, a playlist, or a song from your library.</span>
@@ -168,7 +166,13 @@ export function PlayerBar() {
             >
               <Shuffle size={17} />
             </button>
-            <button type="button" className="transport-button" aria-label="Previous" onClick={() => void previous()} disabled={!snapshot?.canGoPrevious}>
+            <button
+              type="button"
+              className="transport-button"
+              aria-label="Previous"
+              onClick={() => void previous()}
+              disabled={!snapshot?.canGoPrevious}
+            >
               <SkipBack size={19} fill="currentColor" />
             </button>
             <button
@@ -178,9 +182,21 @@ export function PlayerBar() {
               onClick={() => void toggle()}
               disabled={!track}
             >
-              {loading ? <span className="spinner spinner--light" /> : snapshot?.isPlaying ? <Pause size={21} fill="currentColor" /> : <Play size={21} fill="currentColor" />}
+              {loading ? (
+                <span className="spinner spinner--light" />
+              ) : snapshot?.isPlaying ? (
+                <Pause size={21} fill="currentColor" />
+              ) : (
+                <Play size={21} fill="currentColor" />
+              )}
             </button>
-            <button type="button" className="transport-button" aria-label="Next" onClick={() => void next()} disabled={!snapshot?.canGoNext}>
+            <button
+              type="button"
+              className="transport-button"
+              aria-label="Next"
+              onClick={() => void next()}
+              disabled={!snapshot?.canGoNext}
+            >
               <SkipForward size={19} fill="currentColor" />
             </button>
             <button

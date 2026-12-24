@@ -37,7 +37,8 @@ function orderedEmbeddedTracks(tracks: ReadonlyArray<string | EmbeddedTrack | nu
         return { title: cleanTitle(entry), discNumber: 0, position: index, index };
       }
       if (!entry) return null;
-      const title = cleanTitle(entry.displayTitle) ?? cleanTitle(entry.track?.title) ?? cleanTitle(entry.title);
+      const title =
+        cleanTitle(entry.displayTitle) ?? cleanTitle(entry.track?.title) ?? cleanTitle(entry.title);
       return {
         title,
         discNumber: entry.discNumber ?? 0,
@@ -48,9 +49,7 @@ function orderedEmbeddedTracks(tracks: ReadonlyArray<string | EmbeddedTrack | nu
     .filter((entry): entry is NonNullable<typeof entry> => Boolean(entry?.title))
     .sort(
       (left, right) =>
-        left.discNumber - right.discNumber ||
-        left.position - right.position ||
-        left.index - right.index,
+        left.discNumber - right.discNumber || left.position - right.position || left.index - right.index,
     )
     .map((entry) => entry.title as string);
 }

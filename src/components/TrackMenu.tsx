@@ -1,6 +1,6 @@
+import { Disc3, ListPlus, MoreHorizontal, Play, Plus, UserRound } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Disc3, ListPlus, MoreHorizontal, Play, Plus, UserRound } from "lucide-react";
 import { usePlayerStore } from "../lib/playerStore";
 import { openPlaylistPicker } from "../lib/playlistPicker";
 import type { QueueTrack } from "../lib/types";
@@ -24,7 +24,9 @@ export function TrackMenu({ track, compact = false }: Props) {
     details.open = false;
     setOpen(false);
     setFlip(false);
-    details.closest<HTMLElement>(".track-row, .playlist-row, .release-track-row")?.removeAttribute("data-menu-open");
+    details
+      .closest<HTMLElement>(".track-row, .playlist-row, .release-track-row")
+      ?.removeAttribute("data-menu-open");
   };
 
   useEffect(() => {

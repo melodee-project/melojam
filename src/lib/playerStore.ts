@@ -1,5 +1,5 @@
-import { create } from "zustand";
 import { listen } from "@tauri-apps/api/event";
+import { create } from "zustand";
 import { errorMessage, playerCommands } from "./api";
 import { notify } from "./toast";
 import type { PlayerQueue, PlayerSnapshot, QueueTrack, RepeatMode } from "./types";

@@ -1,10 +1,10 @@
-import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ListPlus, LoaderCircle, Plus, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { errorMessage, playlistApi } from "../lib/api";
 import { usePlaylistPickerStore } from "../lib/playlistPicker";
 import { notify } from "../lib/toast";
-import { useNavigate } from "react-router-dom";
 
 export function PlaylistPicker() {
   const tracks = usePlaylistPickerStore((state) => state.tracks);
@@ -70,12 +70,18 @@ export function PlaylistPicker() {
   }
 
   return (
-    <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && close()}>
+    <div
+      className="modal-backdrop"
+      role="presentation"
+      onMouseDown={(event) => event.target === event.currentTarget && close()}
+    >
       <section className="modal playlist-picker" role="dialog" aria-modal="true" aria-label="Add to playlist">
         <header className="modal__header">
           <div>
             <span className="eyebrow eyebrow--muted">Save for later</span>
-            <h2><ListPlus size={22} /> Add to playlist</h2>
+            <h2>
+              <ListPlus size={22} /> Add to playlist
+            </h2>
           </div>
           <button type="button" className="icon-button icon-button--soft" onClick={close} aria-label="Close">
             <X size={18} />
@@ -83,16 +89,23 @@ export function PlaylistPicker() {
         </header>
 
         <p className="modal__lead">
-          Adding {tracks.length === 1 ? <strong>{tracks[0].title}</strong> : <strong>{tracks.length} tracks</strong>} to one of your static playlists.
+          Adding{" "}
+          {tracks.length === 1 ? <strong>{tracks[0].title}</strong> : <strong>{tracks.length} tracks</strong>}{" "}
+          to one of your static playlists.
         </p>
 
         <div className="playlist-picker__list">
           {playlists.isLoading ? (
-            <div className="modal__loading"><LoaderCircle size={19} className="spin" /> Looking for your playlists…</div>
+            <div className="modal__loading">
+              <LoaderCircle size={19} className="spin" /> Looking for your playlists…
+            </div>
           ) : null}
-          {!playlists.isLoading && (playlists.data ?? []).filter((playlist) => playlist.kind === "static").length === 0 ? (
+          {!playlists.isLoading &&
+          (playlists.data ?? []).filter((playlist) => playlist.kind === "static").length === 0 ? (
             <div className="empty-state empty-state--compact">
-              <div className="empty-state__icon"><ListPlus size={23} /></div>
+              <div className="empty-state__icon">
+                <ListPlus size={23} />
+              </div>
               <h3>No static playlists yet</h3>
               <p>Create a playlist first, then come back here to fill it.</p>
               <button
@@ -120,9 +133,18 @@ export function PlaylistPicker() {
                 <span className="playlist-pick-row__badge">{playlist.title.slice(0, 1).toUpperCase()}</span>
                 <span className="playlist-pick-row__copy">
                   <strong>{playlist.title}</strong>
-                  <small>{playlist.entryCount} {playlist.entryCount === 1 ? "song" : "songs"} · {playlist.visibility}</small>
+                  <small>
+                    {playlist.entryCount} {playlist.entryCount === 1 ? "song" : "songs"} ·{" "}
+                    {playlist.visibility}
+                  </small>
                 </span>
-                {busyId === playlist.id ? <LoaderCircle size={19} className="spin" /> : doneId === playlist.id ? <Check size={19} /> : <Plus size={19} />}
+                {busyId === playlist.id ? (
+                  <LoaderCircle size={19} className="spin" />
+                ) : doneId === playlist.id ? (
+                  <Check size={19} />
+                ) : (
+                  <Plus size={19} />
+                )}
               </button>
             ))}
         </div>

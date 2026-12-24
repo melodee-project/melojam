@@ -1,4 +1,3 @@
-import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
   Check,
@@ -12,6 +11,7 @@ import {
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { auth, errorMessage } from "../lib/api";
 import { copyText } from "../lib/clipboard";
 import { notify } from "../lib/toast";
@@ -219,29 +219,37 @@ export function ConnectPage({ onConnected }: Props) {
             <em>up close.</em>
           </h1>
           <p className="connect-lead">
-            A considered desktop home for the music on your Melodee server. Warm light, deep shadow,
-            and your collection right where you left it.
+            A considered desktop home for the music on your Melodee server. Warm light, deep shadow, and your
+            collection right where you left it.
           </p>
           <div className="connect-pillars">
             <div className="pillar">
-              <span className="pillar__icon"><Radio size={18} /></span>
+              <span className="pillar__icon">
+                <Radio size={18} />
+              </span>
               <div>
                 <strong>Built for long listens</strong>
                 <span>Queues of hundreds of songs, with the next one already waiting.</span>
               </div>
             </div>
             <div className="pillar">
-              <span className="pillar__icon"><Sparkles size={18} /></span>
+              <span className="pillar__icon">
+                <Sparkles size={18} />
+              </span>
               <div>
                 <strong>Artwork leads the way</strong>
                 <span>Album covers, portraits and playlists shape the room you listen in.</span>
               </div>
             </div>
             <div className="pillar">
-              <span className="pillar__icon"><ShieldCheck size={18} /></span>
+              <span className="pillar__icon">
+                <ShieldCheck size={18} />
+              </span>
               <div>
                 <strong>Yours alone</strong>
-                <span>Sign-in happens in your browser and the session stays locked in your system keychain.</span>
+                <span>
+                  Sign-in happens in your browser and the session stays locked in your system keychain.
+                </span>
               </div>
             </div>
           </div>
@@ -254,7 +262,9 @@ export function ConnectPage({ onConnected }: Props) {
                 <div>
                   <div className="eyebrow eyebrow--muted">Get started</div>
                   <h2>Connect your server</h2>
-                  <p>Enter the address of your Melodee instance. You will approve the request in the browser.</p>
+                  <p>
+                    Enter the address of your Melodee instance. You will approve the request in the browser.
+                  </p>
                 </div>
                 <div className="connect-badge">
                   <span className="status-dot" />
@@ -282,7 +292,10 @@ export function ConnectPage({ onConnected }: Props) {
                     inputMode="url"
                     data-testid="server-url"
                   />
-                  <span className="field__hint">Use the full Melodee origin, without an /api path. Loopback HTTP is allowed for development.</span>
+                  <span className="field__hint">
+                    Use the full Melodee origin, without an /api path. Loopback HTTP is allowed for
+                    development.
+                  </span>
                 </label>
 
                 <button
@@ -307,7 +320,8 @@ export function ConnectPage({ onConnected }: Props) {
                         spellCheck={false}
                       />
                       <span className="field__hint">
-                        Optional. The file is read as a trusted root for this server; certificate verification always stays on.
+                        Optional. The file is read as a trusted root for this server; certificate verification
+                        always stays on.
                       </span>
                     </label>
                     <label className="field">
@@ -319,7 +333,9 @@ export function ConnectPage({ onConnected }: Props) {
                         placeholder="melojam"
                         spellCheck={false}
                       />
-                      <span className="field__hint">Your server must allowlist this client for browser-approved device sign-in.</span>
+                      <span className="field__hint">
+                        Your server must allowlist this client for browser-approved device sign-in.
+                      </span>
                     </label>
                   </div>
                 ) : null}
@@ -343,7 +359,9 @@ export function ConnectPage({ onConnected }: Props) {
                   {!busy ? <ArrowRight size={18} /> : null}
                 </button>
                 <p className="connect-footnote">
-                  MeloJam requests <strong>catalog, favorites, playlist, history and playback-reporting</strong> access. It never receives your password.
+                  MeloJam requests{" "}
+                  <strong>catalog, favorites, playlist, history and playback-reporting</strong> access. It
+                  never receives your password.
                 </p>
               </form>
             </>
@@ -353,7 +371,10 @@ export function ConnectPage({ onConnected }: Props) {
                 <div>
                   <div className="eyebrow eyebrow--muted">One more step</div>
                   <h2>Approve this device</h2>
-                  <p>A browser window should have opened. Sign in to Melodee and enter this code to let the player connect.</p>
+                  <p>
+                    A browser window should have opened. Sign in to Melodee and enter this code to let the
+                    player connect.
+                  </p>
                 </div>
                 <div className="connect-badge connect-badge--waiting">
                   <LoaderCircle size={12} className="spin" />
@@ -361,13 +382,22 @@ export function ConnectPage({ onConnected }: Props) {
                 </div>
               </div>
 
-              <button className="device-code" onClick={() => void copyCode()} type="button" aria-label="Copy device code">
+              <button
+                className="device-code"
+                onClick={() => void copyCode()}
+                type="button"
+                aria-label="Copy device code"
+              >
                 <span>{prompt?.userCode}</span>
                 {copied ? <Check size={22} /> : <Clipboard size={22} />}
               </button>
 
               <div className="device-actions">
-                <button type="button" className="button button--primary button--wide" onClick={() => void openBrowser()}>
+                <button
+                  type="button"
+                  className="button button--primary button--wide"
+                  onClick={() => void openBrowser()}
+                >
                   <ExternalLink size={17} />
                   Open browser
                 </button>
@@ -381,7 +411,8 @@ export function ConnectPage({ onConnected }: Props) {
                 <div>
                   <strong>Listening for approval</strong>
                   <span>
-                    Keep this window open. The code expires in {prompt ? Math.max(1, Math.round(prompt.expiresIn / 60)) : 10} minutes.
+                    Keep this window open. The code expires in{" "}
+                    {prompt ? Math.max(1, Math.round(prompt.expiresIn / 60)) : 10} minutes.
                   </span>
                 </div>
               </div>

@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
-import { Artwork } from "./Artwork";
 import type { Artist, Release } from "../lib/types";
+import { Artwork } from "./Artwork";
 
 export function ArtistCard({ artist }: { artist: Artist }) {
   return (
@@ -21,7 +21,9 @@ export function ReleaseCard({ release }: { release: Release }) {
         <Artwork kind="release" id={release.id} size={384} className="release-tile__art" />
       </div>
       <strong className="release-tile__name">{release.title}</strong>
-      <span className="release-tile__sub">{release.mainArtist.name} · {release.originalYear}</span>
+      <span className="release-tile__sub">
+        {release.mainArtist.name} · {release.originalYear}
+      </span>
     </Link>
   );
 }

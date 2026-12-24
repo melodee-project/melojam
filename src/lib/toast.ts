@@ -20,9 +20,12 @@ export const useToastStore = create<ToastStore>((set, get) => ({
   push: (toast) => {
     const id = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
     set({ toasts: [...get().toasts.slice(-3), { ...toast, id }] });
-    window.setTimeout(() => {
-      set({ toasts: get().toasts.filter((item) => item.id !== id) });
-    }, toast.tone === "error" ? 6500 : 3800);
+    window.setTimeout(
+      () => {
+        set({ toasts: get().toasts.filter((item) => item.id !== id) });
+      },
+      toast.tone === "error" ? 6500 : 3800,
+    );
     return id;
   },
   dismiss: (id) => set({ toasts: get().toasts.filter((item) => item.id !== id) }),

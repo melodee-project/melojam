@@ -10,7 +10,10 @@ export function ReleaseYear({ year }: Props) {
   if (year === undefined || year === null) return null;
   return (
     <span className="release-year">
-      <span className="release-year__separator" aria-hidden="true">·</span>{year}
+      <span className="release-year__separator" aria-hidden="true">
+        ·
+      </span>
+      {year}
     </span>
   );
 }

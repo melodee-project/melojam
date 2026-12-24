@@ -1,5 +1,5 @@
-import { useEffect } from "react";
 import { ChevronDown, ChevronUp, ListMusic, Trash2, X } from "lucide-react";
+import { useEffect } from "react";
 import { formatDuration } from "../lib/format";
 import { usePlayerStore } from "../lib/playerStore";
 import { trackArtist, trackArtwork } from "../lib/trackDisplay";
@@ -34,15 +34,26 @@ export function QueueDrawer({ onClose }: Props) {
         <header className="queue-drawer__header">
           <div>
             <span className="eyebrow eyebrow--muted">Up next</span>
-            <h2><ListMusic size={21} /> Queue</h2>
+            <h2>
+              <ListMusic size={21} /> Queue
+            </h2>
           </div>
           <div className="queue-drawer__header-actions">
             {entries.length > 0 ? (
-              <button type="button" className="button button--quiet button--small" onClick={() => void clear()}>
+              <button
+                type="button"
+                className="button button--quiet button--small"
+                onClick={() => void clear()}
+              >
                 Clear
               </button>
             ) : null}
-            <button type="button" className="icon-button icon-button--soft" aria-label="Close queue" onClick={onClose}>
+            <button
+              type="button"
+              className="icon-button icon-button--soft"
+              aria-label="Close queue"
+              onClick={onClose}
+            >
               <X size={18} />
             </button>
           </div>
@@ -50,7 +61,9 @@ export function QueueDrawer({ onClose }: Props) {
 
         {entries.length === 0 ? (
           <div className="empty-state empty-state--compact">
-            <div className="empty-state__icon"><ListMusic size={24} /></div>
+            <div className="empty-state__icon">
+              <ListMusic size={24} />
+            </div>
             <h3>Your queue is quiet</h3>
             <p>Play an album, artist or playlist and the songs will appear here.</p>
           </div>
@@ -72,7 +85,15 @@ export function QueueDrawer({ onClose }: Props) {
                   >
                     <Artwork {...trackArtwork(entry.track)} size={96} className="queue-row__art" />
                     <span className="queue-row__index">
-                      {current ? <span className="equalizer" aria-label="Now playing"><i /><i /><i /></span> : index + 1}
+                      {current ? (
+                        <span className="equalizer" aria-label="Now playing">
+                          <i />
+                          <i />
+                          <i />
+                        </span>
+                      ) : (
+                        index + 1
+                      )}
                     </span>
                   </button>
                   <button

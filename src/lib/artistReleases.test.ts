@@ -52,10 +52,18 @@ describe("artist release sorting", () => {
   it("sorts release years in both directions and keeps missing years last", () => {
     const withMissing = [...releases, { ...release("e", "No year", 2020), originalYear: Number.NaN }];
     expect(sortArtistReleases(withMissing, "year", "asc").map((item) => item.id)).toEqual([
-      "c", "a", "b", "d", "e",
+      "c",
+      "a",
+      "b",
+      "d",
+      "e",
     ]);
     expect(sortArtistReleases(withMissing, "year", "desc").map((item) => item.id)).toEqual([
-      "b", "d", "a", "c", "e",
+      "b",
+      "d",
+      "a",
+      "c",
+      "e",
     ]);
   });
 
@@ -68,10 +76,14 @@ describe("artist release sorting", () => {
     expect(embeddedReleaseTrackTitles(withTracks[0])).toEqual(["Zebra", "Apple"]);
     expect(releaseTrackTitle(withTracks[0])).toBe("Zebra");
     expect(sortArtistReleases(withTracks, "trackTitle", "asc").map((item) => item.id)).toEqual([
-      "c", "b", "a",
+      "c",
+      "b",
+      "a",
     ]);
     expect(sortArtistReleases(withTracks, "trackTitle", "desc").map((item) => item.id)).toEqual([
-      "a", "b", "c",
+      "a",
+      "b",
+      "c",
     ]);
   });
 
@@ -80,9 +92,9 @@ describe("artist release sorting", () => {
       ["a", ["Yellow"]],
       ["b", ["Blue"]],
     ]);
-    expect(sortArtistReleases(releases.slice(0, 3), "trackTitle", "asc", titles).map((item) => item.id)).toEqual([
-      "b", "c", "a",
-    ]);
+    expect(
+      sortArtistReleases(releases.slice(0, 3), "trackTitle", "asc", titles).map((item) => item.id),
+    ).toEqual(["b", "c", "a"]);
   });
 
   it("does not mutate the input list", () => {

@@ -34,9 +34,10 @@ describe("playback artist", () => {
   });
 
   it("keeps the performing artist when no release artist is known", () => {
-    expect(
-      trackArtist({ artistId: "performer", artistName: "Performer" }),
-    ).toEqual({ id: "performer", name: "Performer" });
+    expect(trackArtist({ artistId: "performer", artistName: "Performer" })).toEqual({
+      id: "performer",
+      name: "Performer",
+    });
     expect(trackArtist({})).toEqual({ id: null, name: null });
   });
 });

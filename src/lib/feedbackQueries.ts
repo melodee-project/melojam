@@ -6,11 +6,7 @@ import type { FeedbackKind } from "./types";
  * list that renders a heart. Keep invalidation to those families so unrelated
  * caches (principal, playlists, history) are not refetched for every click.
  */
-export function invalidateFeedbackQueries(
-  queryClient: QueryClient,
-  kind: FeedbackKind,
-  id: string,
-): void {
+export function invalidateFeedbackQueries(queryClient: QueryClient, kind: FeedbackKind, id: string): void {
   const keys: Array<readonly unknown[]> = [
     ["listener-state", kind, id],
     ["favorites"],

@@ -1,5 +1,5 @@
-import { useState } from "react";
 import { Star } from "lucide-react";
+import { useState } from "react";
 
 type Props = {
   value: number | null;
@@ -35,11 +35,7 @@ export function StarRating({
           key={star}
           type="button"
           className={`star-rating__star ${star <= shown ? "is-filled" : ""}`}
-          aria-label={
-            value === star
-              ? `Clear rating for ${label}`
-              : `Rate ${label} ${star} out of 5`
-          }
+          aria-label={value === star ? `Clear rating for ${label}` : `Rate ${label} ${star} out of 5`}
           aria-pressed={value === star}
           title={value === star ? "Click again to clear" : `Rate ${star} out of 5`}
           disabled={disabled}

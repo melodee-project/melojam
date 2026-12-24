@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { media } from "../lib/api";
-import { getCachedMedia, loadCachedMedia } from "../lib/mediaCache";
 import { initials } from "../lib/format";
+import { getCachedMedia, loadCachedMedia } from "../lib/mediaCache";
 
 type AvatarProps = {
   revision?: number | null;
@@ -15,7 +15,7 @@ export function Avatar({ revision, displayName, size = 64, className = "", prior
   const ref = useRef<HTMLSpanElement>(null);
   const [visible, setVisible] = useState(priority);
   const key = revision === null || revision === undefined ? null : `avatar:${revision}:${size}`;
-  const [src, setSrc] = useState<string | null>(() => (key ? getCachedMedia(key) ?? null : null));
+  const [src, setSrc] = useState<string | null>(() => (key ? (getCachedMedia(key) ?? null) : null));
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
@@ -71,12 +71,7 @@ export function Avatar({ revision, displayName, size = 64, className = "", prior
   }, [key, revision, size, visible]);
 
   return (
-    <span
-      ref={ref}
-      className={`avatar ${className}`}
-      aria-label={`${displayName}'s avatar`}
-      role="img"
-    >
+    <span ref={ref} className={`avatar ${className}`} aria-label={`${displayName}'s avatar`} role="img">
       {src && !failed ? (
         <img src={src} alt="" draggable={false} onError={() => setFailed(true)} />
       ) : (

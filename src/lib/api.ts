@@ -17,14 +17,14 @@ import type {
   MqlValidation,
   NotificationSettings,
   Page,
+  PlayerQueue,
+  PlayerSnapshot,
   Playlist,
   PlaylistCount,
   PlaylistDetail,
   PlaylistEntry,
   PlaylistEvaluationPage,
   PlaylistSnapshot,
-  PlayerQueue,
-  PlayerSnapshot,
   Principal,
   ProfileSettings,
   ProfileSettingsUpdate,
@@ -81,12 +81,7 @@ function unwrapEnvelope<T>(envelope: ApiEnvelope): T {
   return envelope.data as T;
 }
 
-async function request<T>(
-  method: string,
-  path: string,
-  body?: unknown,
-  idempotencyKey?: string,
-): Promise<T> {
+async function request<T>(method: string, path: string, body?: unknown, idempotencyKey?: string): Promise<T> {
   let envelope: ApiEnvelope;
   try {
     envelope = await invoke<ApiEnvelope>("api_request", {
@@ -119,8 +114,7 @@ export const api = {
   put: <T>(path: string, body?: unknown, idempotencyKey?: string) =>
     request<T>("PUT", path, body, idempotencyKey),
   patch: <T>(path: string, body?: unknown) => request<T>("PATCH", path, body),
-  delete: <T>(path: string, idempotencyKey?: string) =>
-    request<T>("DELETE", path, undefined, idempotencyKey),
+  delete: <T>(path: string, idempotencyKey?: string) => request<T>("DELETE", path, undefined, idempotencyKey),
 };
 
 export const playerCommands = {
@@ -132,8 +126,7 @@ export const playerCommands = {
     }),
   enqueue: (tracks: QueueTrack[], mode: "next" | "end") =>
     invoke<PlayerSnapshot>("player_enqueue", { request: { tracks, mode } }),
-  removeEntry: (occurrenceId: string) =>
-    invoke<PlayerSnapshot>("player_remove_entry", { occurrenceId }),
+  removeEntry: (occurrenceId: string) => invoke<PlayerSnapshot>("player_remove_entry", { occurrenceId }),
   moveEntry: (occurrenceId: string, offset: number) =>
     invoke<PlayerSnapshot>("player_move_entry", { occurrenceId, offset }),
   clear: () => invoke<PlayerSnapshot>("player_clear_queue"),
@@ -145,10 +138,8 @@ export const playerCommands = {
   resume: () => invoke<PlayerSnapshot>("player_resume"),
   seek: (positionMs: number) => invoke<PlayerSnapshot>("player_seek", { positionMs }),
   setVolume: (volume: number) => invoke<PlayerSnapshot>("player_set_volume", { volume }),
-  setShuffle: (shuffle: boolean) =>
-    invoke<PlayerSnapshot>("player_set_shuffle", { shuffle }),
-  setRepeat: (repeatMode: RepeatMode) =>
-    invoke<PlayerSnapshot>("player_set_repeat", { repeatMode }),
+  setShuffle: (shuffle: boolean) => invoke<PlayerSnapshot>("player_set_shuffle", { shuffle }),
+  setRepeat: (repeatMode: RepeatMode) => invoke<PlayerSnapshot>("player_set_repeat", { repeatMode }),
 };
 
 export const auth = {
@@ -202,8 +193,7 @@ export const notificationApi = {
   settings: () => invoke<NotificationSettings>("notification_settings_get"),
   updateSettings: (settings: NotificationSettings) =>
     invoke<NotificationSettings>("notification_settings_set", { settings }),
-  sendTest: (track?: QueueTrack | null) =>
-    invoke<void>("notification_send_test", { track: track ?? null }),
+  sendTest: (track?: QueueTrack | null) => invoke<void>("notification_send_test", { track: track ?? null }),
 };
 
 export type CatalogDirection = "asc" | "desc";
@@ -211,24 +201,10 @@ export type ArtistSort = "artist" | "created";
 export type ReleaseSort = "mainArtist" | "release" | "originalYear" | "created" | "updated";
 
 export const catalogApi = {
-  artists: (
-    cursor?: string | null,
-    limit = 48,
-    sort?: ArtistSort,
-    direction?: CatalogDirection,
-  ) =>
-    api.get<Page<Artist>>(
-      `/api/v1/artists${query({ limit, cursor, sort, direction })}`,
-    ),
-  releases: (
-    cursor?: string | null,
-    limit = 48,
-    sort?: ReleaseSort,
-    direction?: CatalogDirection,
-  ) =>
-    api.get<Page<Release>>(
-      `/api/v1/releases${query({ limit, cursor, sort, direction })}`,
-    ),
+  artists: (cursor?: string | null, limit = 48, sort?: ArtistSort, direction?: CatalogDirection) =>
+    api.get<Page<Artist>>(`/api/v1/artists${query({ limit, cursor, sort, direction })}`),
+  releases: (cursor?: string | null, limit = 48, sort?: ReleaseSort, direction?: CatalogDirection) =>
+    api.get<Page<Release>>(`/api/v1/releases${query({ limit, cursor, sort, direction })}`),
   tracks: (params: {
     cursor?: string | null;
     limit?: number;
@@ -243,8 +219,12 @@ export const catalogApi = {
     api.get<ArtistDetail>(`/api/v1/artists/${id}${query(params)}`),
   release: (id: string) => api.get<ReleaseDetail>(`/api/v1/releases/${id}`),
   track: (id: string) => api.get<Track & { preferredAsset?: unknown }>(`/api/v1/tracks/${id}`),
-  search: (q: string, cursor?: string | null, type: "all" | "artists" | "releases" | "tracks" = "all", limit = 50) =>
-    api.get<SearchResults>(`/api/v1/search${query({ q, type, cursor, limit })}`),
+  search: (
+    q: string,
+    cursor?: string | null,
+    type: "all" | "artists" | "releases" | "tracks" = "all",
+    limit = 50,
+  ) => api.get<SearchResults>(`/api/v1/search${query({ q, type, cursor, limit })}`),
   randomTracks: (limit = 24) => api.get<Page<Track>>(`/api/v1/tracks/random${query({ limit })}`),
   favoritesTracks: (cursor?: string | null, limit = 100) =>
     api.get<Page<Track>>(`/api/v1/favorites${query({ cursor, limit })}`),
@@ -256,9 +236,7 @@ export const catalogApi = {
     api.get<{ items: RecentTrack[] }>(`/api/v1/history/recent${query({ limit })}`),
   principal: () => api.get<Principal>("/api/v1/auth/principal"),
   listeningStats: (fromMillis: number, toMillis: number, timezone: string, limit = 10) =>
-    api.get<ListeningStats>(
-      `/api/v1/stats/listening${query({ fromMillis, toMillis, timezone, limit })}`,
-    ),
+    api.get<ListeningStats>(`/api/v1/stats/listening${query({ fromMillis, toMillis, timezone, limit })}`),
   genres: () => api.get<{ items?: Array<{ name: string }> }>("/api/v1/genres"),
   capabilities: () => api.get<ServerCapabilities>("/api/v1/capabilities"),
 };
@@ -358,12 +336,14 @@ export const playlistApi = {
   async allOwned(): Promise<Playlist[]> {
     return (await this.all()).filter((playlist) => playlist.owned);
   },
-  detail: (
-    id: string,
-    params: { limit?: number; cursor?: string | null } = {},
-  ) => api.get<PlaylistDetail>(`/api/v1/playlists/${id}${query(params)}`),
-  create: (body: { title: string; description?: string; visibility?: "private" | "public"; kind?: "static" }) =>
-    api.post<Playlist>("/api/v1/playlists", { ...body, kind: body.kind ?? "static" }),
+  detail: (id: string, params: { limit?: number; cursor?: string | null } = {}) =>
+    api.get<PlaylistDetail>(`/api/v1/playlists/${id}${query(params)}`),
+  create: (body: {
+    title: string;
+    description?: string;
+    visibility?: "private" | "public";
+    kind?: "static";
+  }) => api.post<Playlist>("/api/v1/playlists", { ...body, kind: body.kind ?? "static" }),
   update: (
     id: string,
     body: {
@@ -375,8 +355,7 @@ export const playlistApi = {
       resultPolicy?: { order: string; maxTracks: number } | null;
     },
   ) => api.put<Playlist>(`/api/v1/playlists/${id}`, body),
-  remove: (id: string, revision: number) =>
-    api.delete<null>(`/api/v1/playlists/${id}${query({ revision })}`),
+  remove: (id: string, revision: number) => api.delete<null>(`/api/v1/playlists/${id}${query({ revision })}`),
   addEntry: (id: string, revision: number, trackId: string, position?: number) =>
     api.post<{ revision: number; entryId: string }>(`/api/v1/playlists/${id}/entries`, {
       revision,
@@ -384,13 +363,10 @@ export const playlistApi = {
       ...(position ? { position } : {}),
     }),
   removeEntry: (id: string, entryId: string, revision: number) =>
-    api.delete<{ revision: number }>(
-      `/api/v1/playlists/${id}/entries/${entryId}${query({ revision })}`,
-    ),
+    api.delete<{ revision: number }>(`/api/v1/playlists/${id}/entries/${entryId}${query({ revision })}`),
   reorder: (id: string, revision: number, entryIds: string[]) =>
     api.put<{ revision: number }>(`/api/v1/playlists/${id}/order`, { revision, entryIds }),
-  metadata: (id: string) =>
-    api.get<DynamicPlaylistDefinition>(`/api/v1/playlists/${id}/metadata`),
+  metadata: (id: string) => api.get<DynamicPlaylistDefinition>(`/api/v1/playlists/${id}/metadata`),
   definitions: (params: {
     view: "mine" | "shared";
     state?: "active" | "inactive" | "all";
@@ -425,26 +401,19 @@ export const playlistApi = {
       resultPolicy: { order: string; maxTracks: number };
     },
     idempotencyKey = newIdempotencyKey(),
-  ) =>
-    api.post<DynamicPlaylistCreated>("/api/v1/playlists/definitions", body, idempotencyKey),
+  ) => api.post<DynamicPlaylistCreated>("/api/v1/playlists/definitions", body, idempotencyKey),
   setActive: (id: string, revision: number, isActive: boolean) =>
     api.put<DynamicPlaylistRevision>(`/api/v1/playlists/${id}/active`, {
       revision,
       isActive,
     }),
   mqlFields: () => api.get<MqlRegistry>("/api/v1/mql/fields"),
-  validateMql: (queryText: string) =>
-    api.post<MqlValidation>("/api/v1/mql/validate", { query: queryText }),
+  validateMql: (queryText: string) => api.post<MqlValidation>("/api/v1/mql/validate", { query: queryText }),
   createEvaluation: (
     id: string,
     body: { revision: number; mode?: "explicit" | "automatic"; pageSize?: number },
     idempotencyKey = newIdempotencyKey(),
-  ) =>
-    api.post<PlaylistEvaluationPage>(
-      `/api/v1/playlists/${id}/evaluations`,
-      body,
-      idempotencyKey,
-    ),
+  ) => api.post<PlaylistEvaluationPage>(`/api/v1/playlists/${id}/evaluations`, body, idempotencyKey),
   async evaluateAll(id: string, revision: number, pageSize = 100) {
     const first = await this.createEvaluation(id, { revision, mode: "explicit", pageSize });
     try {

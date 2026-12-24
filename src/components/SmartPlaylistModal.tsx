@@ -1,21 +1,14 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
-import {
-  Check,
-  Eye,
-  LoaderCircle,
-  Pencil,
-  Sparkles,
-  X,
-} from "lucide-react";
+import { Check, Eye, LoaderCircle, Pencil, Sparkles, X } from "lucide-react";
+import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { errorMessage, newIdempotencyKey, playlistApi } from "../lib/api";
 import {
   DEFAULT_RESULT_POLICY,
+  formatMqlError,
+  insertAtSelection,
   MQL_SCOPE_LABELS,
   RESULT_ORDERS,
   SMART_PLAYLIST_TEMPLATES,
-  formatMqlError,
-  insertAtSelection,
   type SmartPlaylistTemplate,
 } from "../lib/dynamicPlaylists";
 import { notify } from "../lib/toast";
@@ -46,9 +39,7 @@ export function SmartPlaylistModal({ mode, definition, onClose, onSaved }: Props
   const initialPolicy = definition?.resultPolicy ?? DEFAULT_RESULT_POLICY;
   const [title, setTitle] = useState(definition?.title ?? "");
   const [description, setDescription] = useState(definition?.description ?? "");
-  const [visibility, setVisibility] = useState<"private" | "public">(
-    definition?.visibility ?? "private",
-  );
+  const [visibility, setVisibility] = useState<"private" | "public">(definition?.visibility ?? "private");
   const [mqlQuery, setMqlQuery] = useState(definition?.mqlQuery ?? "");
   const [order, setOrder] = useState<DynamicPlaylistOrder>(initialPolicy.order);
   const [maxTracks, setMaxTracks] = useState(String(initialPolicy.maxTracks));
@@ -104,14 +95,11 @@ export function SmartPlaylistModal({ mode, definition, onClose, onSaved }: Props
     manualValidation?.query === mqlQuery
       ? manualValidation.validation
       : debouncedQuery === mqlQuery
-        ? liveValidation.data ?? null
+        ? (liveValidation.data ?? null)
         : null;
   const queryChecking =
-    mqlQuery.trim().length > 0 &&
-    (debouncedQuery !== mqlQuery || liveValidation.isFetching || validating);
-  const maxTracksError = parseMaxTracks(maxTracks) === null
-    ? "Use a whole number from 1 to 1000."
-    : null;
+    mqlQuery.trim().length > 0 && (debouncedQuery !== mqlQuery || liveValidation.isFetching || validating);
+  const maxTracksError = parseMaxTracks(maxTracks) === null ? "Use a whole number from 1 to 1000." : null;
   const queryIsValid = Boolean(currentValidation?.valid);
   const canSubmit =
     Boolean(title.trim()) &&
@@ -285,9 +273,17 @@ export function SmartPlaylistModal({ mode, definition, onClose, onSaved }: Props
         <header className="modal__header">
           <div>
             <span className="eyebrow eyebrow--muted">{editing ? "Tune the rule" : "Build a rule"}</span>
-            <h2>{editing ? <Pencil size={22} /> : <Sparkles size={22} />} {editing ? "Edit smart playlist" : "New smart playlist"}</h2>
+            <h2>
+              {editing ? <Pencil size={22} /> : <Sparkles size={22} />}{" "}
+              {editing ? "Edit smart playlist" : "New smart playlist"}
+            </h2>
           </div>
-          <button type="button" className="icon-button icon-button--soft" aria-label="Close" onClick={onClose}>
+          <button
+            type="button"
+            className="icon-button icon-button--soft"
+            aria-label="Close"
+            onClick={onClose}
+          >
             <X size={18} />
           </button>
         </header>
@@ -306,7 +302,9 @@ export function SmartPlaylistModal({ mode, definition, onClose, onSaved }: Props
           </label>
 
           <label className="field">
-            <span className="field__label">Description <span className="field__optional">optional</span></span>
+            <span className="field__label">
+              Description <span className="field__optional">optional</span>
+            </span>
             <textarea
               className="input textarea"
               value={description}
@@ -320,17 +318,33 @@ export function SmartPlaylistModal({ mode, definition, onClose, onSaved }: Props
           <div className="field">
             <span className="field__label">Who can see it?</span>
             <div className="choice-row">
-              <button type="button" className={`choice-card ${visibility === "private" ? "is-active" : ""}`} onClick={() => setVisibility("private")}>
-                <span><strong>Private</strong><small>Only you</small></span>
+              <button
+                type="button"
+                className={`choice-card ${visibility === "private" ? "is-active" : ""}`}
+                onClick={() => setVisibility("private")}
+              >
+                <span>
+                  <strong>Private</strong>
+                  <small>Only you</small>
+                </span>
               </button>
-              <button type="button" className={`choice-card ${visibility === "public" ? "is-active" : ""}`} onClick={() => setVisibility("public")}>
-                <span><strong>Public</strong><small>Anyone on this server</small></span>
+              <button
+                type="button"
+                className={`choice-card ${visibility === "public" ? "is-active" : ""}`}
+                onClick={() => setVisibility("public")}
+              >
+                <span>
+                  <strong>Public</strong>
+                  <small>Anyone on this server</small>
+                </span>
               </button>
             </div>
           </div>
 
           <div className="field">
-            <span className="field__label">Query <span className="field__optional">MQL / 1</span></span>
+            <span className="field__label">
+              Query <span className="field__optional">MQL / 1</span>
+            </span>
             <div className="smart-template-row" aria-label="Query templates">
               {SMART_PLAYLIST_TEMPLATES.map((template) => (
                 <button
@@ -350,7 +364,11 @@ export function SmartPlaylistModal({ mode, definition, onClose, onSaved }: Props
                 <button type="button" className="text-button" onClick={() => applyTemplate(pendingTemplate)}>
                   Replace query
                 </button>
-                <button type="button" className="text-button text-button--quiet" onClick={() => setPendingTemplate(null)}>
+                <button
+                  type="button"
+                  className="text-button text-button--quiet"
+                  onClick={() => setPendingTemplate(null)}
+                >
                   Keep mine
                 </button>
               </div>
@@ -371,18 +389,22 @@ export function SmartPlaylistModal({ mode, definition, onClose, onSaved }: Props
               aria-label="MQL query"
             />
             <span className="field__hint">
-              A predicate, not SQL: use <code>and</code>, <code>or</code>, <code>not</code>, comparisons, <code>in</code>, <code>contains</code> and <code>starts_with</code>. No ORDER BY or LIMIT.
+              A predicate, not SQL: use <code>and</code>, <code>or</code>, <code>not</code>, comparisons,{" "}
+              <code>in</code>, <code>contains</code> and <code>starts_with</code>. No ORDER BY or LIMIT.
             </span>
 
             <details className="mql-help">
               <summary>Fields and syntax</summary>
               <p className="field__hint">
-                Click a field to insert it at the caret. Preference and history fields are evaluated only for your account.
+                Click a field to insert it at the caret. Preference and history fields are evaluated only for
+                your account.
               </p>
               {fieldRegistry.isLoading ? (
                 <span className="field__hint">Loading fields…</span>
               ) : fieldRegistry.isError ? (
-                <span className="field__hint">The field list is unavailable. You can still type a query.</span>
+                <span className="field__hint">
+                  The field list is unavailable. You can still type a query.
+                </span>
               ) : (
                 <div className="mql-field-groups">
                   {groupedFields.map((group) => (
@@ -410,15 +432,17 @@ export function SmartPlaylistModal({ mode, definition, onClose, onSaved }: Props
             <div className="mql-validation" aria-live="polite">
               {mqlQuery.trim() ? (
                 validating || queryChecking ? (
-                  <span className="mql-validation__checking"><LoaderCircle size={14} className="spin" /> Checking query…</span>
+                  <span className="mql-validation__checking">
+                    <LoaderCircle size={14} className="spin" /> Checking query…
+                  </span>
                 ) : currentValidation?.valid ? (
-                  <span className="mql-validation__valid"><Check size={14} /> Query is valid.</span>
+                  <span className="mql-validation__valid">
+                    <Check size={14} /> Query is valid.
+                  </span>
                 ) : currentValidation ? (
                   <ul className="mql-validation__errors" role="alert">
                     {currentValidation.errors.map((error, index) => (
-                      <li key={`${error.code}-${error.start}-${index}`}>
-                        {formatMqlError(mqlQuery, error)}
-                      </li>
+                      <li key={`${error.code}-${error.start}-${index}`}>{formatMqlError(mqlQuery, error)}</li>
                     ))}
                   </ul>
                 ) : liveValidation.isError ? (
@@ -437,7 +461,9 @@ export function SmartPlaylistModal({ mode, definition, onClose, onSaved }: Props
                 onChange={(event) => setOrder(event.target.value as DynamicPlaylistOrder)}
               >
                 {RESULT_ORDERS.map((item) => (
-                  <option key={item.value} value={item.value}>{item.label}</option>
+                  <option key={item.value} value={item.value}>
+                    {item.label}
+                  </option>
                 ))}
               </select>
             </label>
@@ -454,12 +480,21 @@ export function SmartPlaylistModal({ mode, definition, onClose, onSaved }: Props
                 onChange={(event) => setMaxTracks(event.target.value)}
                 aria-invalid={Boolean(maxTracksError) || undefined}
               />
-              {maxTracksError ? <span className="field__hint field__hint--error">{maxTracksError}</span> : <span className="field__hint">1–1000. The cap applies to the whole evaluation.</span>}
+              {maxTracksError ? (
+                <span className="field__hint field__hint--error">{maxTracksError}</span>
+              ) : (
+                <span className="field__hint">1–1000. The cap applies to the whole evaluation.</span>
+              )}
             </label>
           </div>
 
           <div className="smart-preview">
-            <button type="button" className="button button--quiet button--small" onClick={() => void runPreview()} disabled={previewing || saving}>
+            <button
+              type="button"
+              className="button button--quiet button--small"
+              onClick={() => void runPreview()}
+              disabled={previewing || saving}
+            >
               {previewing ? <LoaderCircle size={15} className="spin" /> : <Eye size={15} />}
               Preview matches
             </button>
@@ -471,26 +506,48 @@ export function SmartPlaylistModal({ mode, definition, onClose, onSaved }: Props
                 {preview.hasMoreMatches ? <span> · more matches exist beyond the cap</span> : null}
                 {preview.items.length > 0 ? (
                   <span className="smart-preview__titles">
-                    {preview.items.slice(0, 5).map((item) => item.title).join(" · ")}
+                    {preview.items
+                      .slice(0, 5)
+                      .map((item) => item.title)
+                      .join(" · ")}
                   </span>
                 ) : null}
               </div>
             ) : null}
-            {previewError ? <span className="form-notice form-notice--error" role="alert">{previewError}</span> : null}
+            {previewError ? (
+              <span className="form-notice form-notice--error" role="alert">
+                {previewError}
+              </span>
+            ) : null}
           </div>
 
-          {formError ? <div className="form-notice form-notice--error" role="alert">{formError}</div> : null}
+          {formError ? (
+            <div className="form-notice form-notice--error" role="alert">
+              {formError}
+            </div>
+          ) : null}
 
           <div className="modal__actions">
             <button type="button" className="button button--quiet" onClick={onClose} disabled={saving}>
               Cancel
             </button>
-            <button type="button" className="button button--quiet" onClick={() => void validateCurrent()} disabled={saving || validating || !mqlQuery.trim()}>
+            <button
+              type="button"
+              className="button button--quiet"
+              onClick={() => void validateCurrent()}
+              disabled={saving || validating || !mqlQuery.trim()}
+            >
               {validating ? <LoaderCircle size={16} className="spin" /> : <Check size={16} />}
               Validate
             </button>
             <button type="submit" className="button button--primary" disabled={!canSubmit}>
-              {saving ? <LoaderCircle size={17} className="spin" /> : editing ? <Pencil size={16} /> : <Sparkles size={17} />}
+              {saving ? (
+                <LoaderCircle size={17} className="spin" />
+              ) : editing ? (
+                <Pencil size={16} />
+              ) : (
+                <Sparkles size={17} />
+              )}
               {editing ? "Save changes" : "Create smart playlist"}
             </button>
           </div>

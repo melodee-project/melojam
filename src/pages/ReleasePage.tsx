@@ -1,16 +1,16 @@
-import { useMemo } from "react";
-import { Link, useLocation, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Disc3, LoaderCircle, Play, Shuffle } from "lucide-react";
+import { useMemo } from "react";
+import { Link, useLocation, useParams } from "react-router-dom";
+import { Artwork } from "../components/Artwork";
+import { FeedbackControls } from "../components/FeedbackControls";
+import { InlineError } from "../components/PageBits";
+import { TrackMenu } from "../components/TrackMenu";
 import { catalogApi, errorMessage } from "../lib/api";
 import { formatLongDuration } from "../lib/format";
 import { releaseBackTarget } from "../lib/navigation";
 import { usePlayerStore } from "../lib/playerStore";
 import type { QueueTrack } from "../lib/types";
-import { Artwork } from "../components/Artwork";
-import { FeedbackControls } from "../components/FeedbackControls";
-import { InlineError } from "../components/PageBits";
-import { TrackMenu } from "../components/TrackMenu";
 
 export function ReleasePage() {
   const { releaseId } = useParams<{ releaseId: string }>();
@@ -42,13 +42,22 @@ export function ReleasePage() {
   }, [release.data]);
 
   if (release.isLoading) {
-    return <div className="page detail-loading"><LoaderCircle size={22} className="spin" /> Opening the sleeve…</div>;
+    return (
+      <div className="page detail-loading">
+        <LoaderCircle size={22} className="spin" /> Opening the sleeve…
+      </div>
+    );
   }
   if (release.isError || !release.data) {
     return (
       <div className="page">
-        <Link to={back.to} className="back-link"><ArrowLeft size={16} /> {back.errorLabel}</Link>
-        <InlineError message={release.isError ? errorMessage(release.error) : "This release could not be found."} onRetry={() => void release.refetch()} />
+        <Link to={back.to} className="back-link">
+          <ArrowLeft size={16} /> {back.errorLabel}
+        </Link>
+        <InlineError
+          message={release.isError ? errorMessage(release.error) : "This release could not be found."}
+          onRetry={() => void release.refetch()}
+        />
       </div>
     );
   }
@@ -65,23 +74,38 @@ export function ReleasePage() {
 
   return (
     <div className="page release-page">
-      <Link to={back.to} className="back-link"><ArrowLeft size={16} /> {back.label}</Link>
+      <Link to={back.to} className="back-link">
+        <ArrowLeft size={16} /> {back.label}
+      </Link>
 
       <header className="release-hero">
         <div className="release-hero__wash" aria-hidden="true">
           <Artwork kind="release" id={data.id} size={256} className="release-hero__wash-art" />
         </div>
         <div className="release-hero__art-wrap">
-          <Artwork kind="release" id={data.id} size={640} className="release-hero__art" priority alt={`Cover for ${data.title}`} />
+          <Artwork
+            kind="release"
+            id={data.id}
+            size={640}
+            className="release-hero__art"
+            priority
+            alt={`Cover for ${data.title}`}
+          />
         </div>
         <div className="release-hero__copy">
-          <span className="eyebrow">Release · {data.kind} · {data.classification}</span>
+          <span className="eyebrow">
+            Release · {data.kind} · {data.classification}
+          </span>
           <h1>{data.title}</h1>
-          <Link to={`/artists/${data.mainArtist.id}`} className="release-hero__artist">{data.mainArtist.name}</Link>
+          <Link to={`/artists/${data.mainArtist.id}`} className="release-hero__artist">
+            {data.mainArtist.name}
+          </Link>
           <div className="release-hero__meta">
             <span>{data.originalYear}</span>
             <span className="dot-separator">·</span>
-            <span>{data.trackCount} {data.trackCount === 1 ? "track" : "tracks"}</span>
+            <span>
+              {data.trackCount} {data.trackCount === 1 ? "track" : "tracks"}
+            </span>
             {data.runtimeMs ? (
               <>
                 <span className="dot-separator">·</span>
@@ -90,10 +114,20 @@ export function ReleasePage() {
             ) : null}
           </div>
           <div className="detail-actions">
-            <button type="button" className="button button--primary" onClick={() => play(0)} disabled={queueTracks.length === 0}>
+            <button
+              type="button"
+              className="button button--primary"
+              onClick={() => play(0)}
+              disabled={queueTracks.length === 0}
+            >
               <Play size={18} fill="currentColor" /> Play
             </button>
-            <button type="button" className="button button--quiet" onClick={() => void shufflePlay()} disabled={queueTracks.length === 0}>
+            <button
+              type="button"
+              className="button button--quiet"
+              onClick={() => void shufflePlay()}
+              disabled={queueTracks.length === 0}
+            >
               <Shuffle size={17} /> Shuffle
             </button>
           </div>
@@ -118,7 +152,12 @@ export function ReleasePage() {
           const queueTrack = queueTracks[index];
           return (
             <div className="release-track-row" key={membership.id}>
-              <button type="button" className="release-track-row__index" onClick={() => play(index)} aria-label={`Play ${queueTrack?.title ?? membership.track.title}`}>
+              <button
+                type="button"
+                className="release-track-row__index"
+                onClick={() => play(index)}
+                aria-label={`Play ${queueTrack?.title ?? membership.track.title}`}
+              >
                 <span>{membership.position ?? index + 1}</span>
                 <Play size={14} fill="currentColor" />
               </button>
@@ -138,7 +177,9 @@ export function ReleasePage() {
         })}
         {data.tracks.length === 0 ? (
           <div className="empty-state empty-state--compact">
-            <div className="empty-state__icon"><Disc3 size={25} /></div>
+            <div className="empty-state__icon">
+              <Disc3 size={25} />
+            </div>
             <h3>This release is empty</h3>
             <p>There are no tracks attached to this release yet.</p>
           </div>

@@ -1,4 +1,3 @@
-import { NavLink, useLocation } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
   Clock3,
@@ -12,12 +11,13 @@ import {
   Settings,
   Sparkles,
 } from "lucide-react";
+import { NavLink, useLocation } from "react-router-dom";
 import { playlistApi } from "../lib/api";
 import { formatPlaylistCount } from "../lib/dynamicPlaylists";
-import { useDynamicPlaylistCounts } from "../lib/useDynamicPlaylistCounts";
-import { Avatar } from "./Avatar";
-import { Artwork } from "./Artwork";
 import type { SessionInfo } from "../lib/types";
+import { useDynamicPlaylistCounts } from "../lib/useDynamicPlaylistCounts";
+import { Artwork } from "./Artwork";
+import { Avatar } from "./Avatar";
 
 type Props = {
   session: SessionInfo;

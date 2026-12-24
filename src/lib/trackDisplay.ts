@@ -16,9 +16,7 @@ export type ArtworkOwner = {
  * cover, which displays an unrelated sleeve next to the track's Release title.
  */
 export function trackArtwork(track: TrackArtworkRef): ArtworkOwner {
-  return track.releaseId
-    ? { kind: "release", id: track.releaseId }
-    : { kind: "track", id: track.id };
+  return track.releaseId ? { kind: "release", id: track.releaseId } : { kind: "track", id: track.id };
 }
 
 type TrackArtistRef = {
