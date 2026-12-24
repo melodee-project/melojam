@@ -24,6 +24,7 @@ jobs:
           node-version: 24
           cache: pnpm
 
+      # Intentionally tracks current stable Rust; all other actions are pinned.
       - uses: dtolnay/rust-toolchain@stable
 
       - name: Install JavaScript dependencies
