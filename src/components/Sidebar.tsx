@@ -36,9 +36,10 @@ const primary = [
 
 export function Sidebar({ session, displayName, avatarRevision, onSignOut }: Props) {
   const location = useLocation();
+  const includeDynamicCounts = session.capabilities?.playlistListCounts === true;
   const playlists = useQuery({
-    queryKey: ["playlists", "owned"],
-    queryFn: () => playlistApi.allOwned(),
+    queryKey: ["playlists", "owned", { includeDynamicCounts }],
+    queryFn: () => playlistApi.allOwned(includeDynamicCounts),
     staleTime: 20_000,
   });
   const counts = useDynamicPlaylistCounts(playlists.data ?? []);

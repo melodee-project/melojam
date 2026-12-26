@@ -52,6 +52,10 @@ pub struct ServerCapabilities {
     pub default_page_size: Option<u32>,
     #[serde(default)]
     pub max_page_size: Option<u32>,
+    #[serde(default)]
+    pub native_playback_presence: Option<bool>,
+    #[serde(default)]
+    pub playlist_list_counts: Option<bool>,
 }
 
 #[derive(Clone, Debug, Serialize)]

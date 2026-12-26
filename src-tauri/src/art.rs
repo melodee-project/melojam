@@ -405,6 +405,19 @@ mod tests {
     }
 
     #[test]
+    fn webp_avatar_bytes_are_converted_for_display() {
+        let source = DynamicImage::ImageRgb8(RgbImage::from_fn(64, 64, |x, y| {
+            Rgb([(x * 3) as u8, (y * 3) as u8, 120])
+        }));
+        let mut input = Cursor::new(Vec::new());
+        source.write_to(&mut input, ImageFormat::WebP).unwrap();
+
+        let output = resize_jpeg(input.get_ref(), 32).unwrap();
+        let resized = image::load_from_memory(&output).unwrap();
+        assert_eq!((resized.width(), resized.height()), (32, 32));
+    }
+
+    #[test]
     fn decode_with_limits_enforces_dimensions_before_allocating() {
         let source = DynamicImage::ImageRgb8(RgbImage::from_fn(11, 4, |x, y| {
             Rgb([(x * 10) as u8, (y * 20) as u8, 120])

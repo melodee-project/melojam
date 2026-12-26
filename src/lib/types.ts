@@ -124,6 +124,8 @@ export type Playlist = {
   owned: boolean;
   artworkUrl?: string | null;
   mqlQuery?: string | null;
+  resultCount?: number;
+  hasMoreMatches?: boolean;
 };
 
 export type PlaylistEntry = {
@@ -393,7 +395,7 @@ export type AccountAvatar = {
   revision: number;
   width: number;
   height: number;
-  mediaType: "image/jpeg" | "image/png";
+  mediaType: "image/jpeg" | "image/png" | "image/webp";
 };
 
 export type Profile = {
@@ -434,6 +436,8 @@ export type ServerCapabilities = {
   mixFilters?: boolean;
   communityRatings?: boolean;
   favoritesReleases?: boolean;
+  playlistListCounts?: boolean;
+  nativePlaybackPresence?: boolean;
 };
 
 export type NotificationMode = "backgroundOnly" | "always";

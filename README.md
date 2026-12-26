@@ -15,7 +15,7 @@
   <a href="https://react.dev/"><img src="https://img.shields.io/badge/React-19-61DAFB.svg?style=flat-square" alt="React"></a>
   <a href="https://www.rust-lang.org/"><img src="https://img.shields.io/badge/Rust-1.100.1%2B-DEA584.svg?style=flat-square" alt="Rust 1.100.1+"></a>
   <a href="https://www.typescriptlang.org/"><img src="https://img.shields.io/badge/TypeScript-7-3178C6.svg?style=flat-square" alt="TypeScript"></a>
-  <a href="contracts/melodee-openapi-1.17.0.json"><img src="https://img.shields.io/badge/Melodee_API-1.17%2B-6B4FBB.svg?style=flat-square" alt="Melodee Native API 1.17+"></a>
+  <a href="contracts/melodee-openapi-1.20.2.json"><img src="https://img.shields.io/badge/Melodee_API-1.17%2B-6B4FBB.svg?style=flat-square" alt="Melodee Native API 1.17+"></a>
 </p>
 
 <p align="center">
@@ -33,13 +33,13 @@
 
 MeloJam is a from-scratch Tauri 2 client for the Melodee Native API. It brings the catalog, artwork, playlists, favorites and listening history into a focused desktop app with native playback, a persistent queue, six theme families in light and dark, and a listener profile and avatar editor (subject to Melodee's interactive-session restriction).
 
-The current package version is **2026.12.3**; changes are recorded in [CHANGELOG.md](CHANGELOG.md), including Melodee API **1.17** alignment, session capability discovery, the profile/avatar editor, notifications, media-key controls, opt-in autoplay, tray and mini-player controls, and a move from SQLite to DecentDB with a one-time import. These are verified by automated checks, with live verification status tracked in [docs/VALIDATION.md](docs/VALIDATION.md). It is a working, Linux-tested implementation of the player, not a finished clone of every music-player feature. The [Status and limitations](#status-and-limitations) section spells out what is in place and what is not.
+The current package version is **2026.12.3**; changes are recorded in [CHANGELOG.md](CHANGELOG.md), including Melodee API alignment, session capability discovery, the profile/avatar editor, notifications, media-key controls, opt-in autoplay, tray and mini-player controls, and a move from SQLite to DecentDB with a one-time import. The checkout targets the pinned Melodee Native API **1.20.2** contract while retaining **1.17+** compatibility in the 1.x line. These are verified by automated checks, with live verification status tracked in [docs/VALIDATION.md](docs/VALIDATION.md). It is a working, Linux-tested implementation of the player, not a finished clone of every music-player feature. The [Status and limitations](#status-and-limitations) section spells out what is in place and what is not.
 
 ## Features
 
 ### Your server, without the browser
 
-- Connect to any Melodee **1.17+** server in the 1.x line, and read its advertised `/api/v1/capabilities` (including the effective artwork/avatar size limit).
+- Connect to any Melodee **1.17+** server in the 1.x line, target the **1.20.2** contract, and read advertised `/api/v1/capabilities` (including the effective artwork/avatar size limit and the presence and playlist-count flags).
 - Sign in with Melodee's browser-approved device authorization flow. The app opens the server's Auth UI, you approve a short code, and the player receives a scoped credential.
 - Request only the listener scopes it needs: `catalog.read`, `catalog.favorite.write`, `playback.report`, `listener.read`, `listener.write`.
 - Store the session credential in the OS credential store. It never enters the webview, a URL or a log.
@@ -67,7 +67,7 @@ The current package version is **2026.12.3**; changes are recorded in [CHANGELOG
 - Space toggles playback when focus is not in a form control.
 - Automatic next-track transitions use a prefetched next track. This is not advertised as sample-accurate gapless playback.
 - Playback failures (unavailable media, no audio device, network loss) surface as visible, recoverable errors instead of a silent dead player. If the default output device disappears, the player reopens it and resumes from the last position when possible.
-- Completed and skipped listening events go through a durable, account-scoped outbox to `POST /api/v1/plays`, retried with exponential backoff and kept for seven days; retries are triggered when further reports are queued. Melodee's qualification policy decides what enters history.
+- Completed and skipped listening events go through a durable, account-scoped outbox to `POST /api/v1/plays`, retried with exponential backoff and kept for seven days; retries are triggered when further reports are queued. Melodee's qualification policy decides what enters history. On servers advertising native playback presence, actual playback separately maintains Melodee's now-playing presence, so downloading or prefetching a track no longer makes it appear as the current track.
 - Rate, like or dislike the current track from the expanded Now Playing view. Track rows expose the same controls in their actions menu, wherever the row appears.
 
 ### Media keys and desktop controls
@@ -88,7 +88,7 @@ The current package version is **2026.12.3**; changes are recorded in [CHANGELOG
 ### Smart playlists
 
 - Create smart playlists with MQL/1 starter templates, a field picker backed by the server's registry, server-side validation and a live match preview. Each definition has an explicit result order and a 1–1000-song cap.
-- Playlist cards, the sidebar and detail pages show the real evaluated item count for the current listener. Counts come from short-lived server evaluations, not the always-zero stored entry count.
+- Playlist cards, the sidebar and detail pages show the real item count for the current listener. Servers that advertise bounded playlist list counts supply the count with the list; older servers fall back to short-lived evaluations rather than the always-zero stored entry count.
 - Open a smart playlist to evaluate and play or shuffle its ordered results, start a new shuffle or refresh membership, edit its rule, deactivate and reactivate it, or delete it. Inactive definitions remain visible so they can be reactivated.
 - Results include artist and release names from the ordered evaluation snapshot. Legacy dynamic definitions remain readable in title order and can be upgraded by saving an explicit policy.
 
@@ -97,7 +97,7 @@ The current package version is **2026.12.3**; changes are recorded in [CHANGELOG
 - Six authored themes: **Graphite, Tide, Ember, Iris, Moss, Paper**, each with a light and a dark palette. Mode selection supports System, Light and Dark.
 - Comfortable or compact density, an optional ambient artwork wash in Now Playing and page heroes, and a dedicated theme preview grid in Settings.
 - The current user's custom avatar appears in the sidebar account card, on Home as a greeting portrait, on the expanded Now Playing view, in Settings, and on action-feedback toasts such as "Added to favorites". Avatar state refreshes from `/api/v1/auth/principal`, and the avatar cache is keyed by revision.
-- Edit your listener profile from Settings when the server permits device-credential profile writes: display name, public-profile visibility, tagline, verified email display, website URL display, public profile link copy/open, and custom avatar upload or removal. The editor reads and updates the Melodee profile settings endpoints, validates fields and avatar type, and follows the server-advertised `maxArtworkBytes` limit (50 MiB by default) before sending.
+- Edit your listener profile from Settings when the server permits device-credential profile writes: display name, public-profile visibility, tagline, verified email display, website URL display, public profile link copy/open, and custom avatar upload or removal. The editor reads and updates the Melodee profile settings endpoints, validates fields and avatar type, and follows the server-advertised `maxArtworkBytes` limit (50 MiB by default) before sending. Servers on API 1.20 or newer additionally accept WebP avatars.
 - The MeloJam play-wave badge is the tray icon and the in-app brand mark. The tray menu shows the current track and offers Play/Pause, Previous, Next, Show, Mini Player and Quit. The vector source is at [assets/logo/melojam-logo.svg](assets/logo/melojam-logo.svg).
 
 ### Autoplay and desktop controls
@@ -121,7 +121,7 @@ The current package version is **2026.12.3**; changes are recorded in [CHANGELOG
 
 ## Status and limitations
 
-**Validated on Linux** against a local Melodee stack, using a dedicated non-admin `Player Test` account and a 500-entry playlist built from 500 unique catalog tracks. The original end-to-end run was captured against Native API 1.13.0 during the 0.2.0 development pass. This release pins and requires the **1.17.0** contract; changes including API 1.17 capabilities, the profile/avatar editor, desktop notifications, media-key controls, autoplay, tray and mini-player controls, the DecentDB store and the dependency refresh are covered by automated checks, while live UI paths were not re-run end-to-end. Native track notifications have a Linux freedesktop backend with cover-art hints verified against the Fedora 45 Cinnamon notification service, and the Linux MPRIS media-control service was verified against the live session bus; macOS and Windows backends are compile-checked but not live-validated on this host. See [docs/VALIDATION.md](docs/VALIDATION.md) for the verification record.
+**Validated on Linux** against a local Melodee stack, using a dedicated non-admin `Player Test` account and a 500-entry playlist built from 500 unique catalog tracks. The original end-to-end run was captured against Native API 1.13.0 during the 0.2.0 development pass. The checkout now targets and pins the **1.20.2** contract while requiring Melodee **1.17+** in the 1.x line; changes including capability-gated playback presence, playlist list counts, WebP avatar input, the profile/avatar editor, desktop notifications, media-key controls, autoplay, tray and mini-player controls, the DecentDB store and the dependency refresh are covered by automated checks, while live UI paths were not re-run end-to-end. Native track notifications have a Linux freedesktop backend with cover-art hints verified against the Fedora 45 Cinnamon notification service, and the Linux MPRIS media-control service was verified against the live session bus; macOS and Windows backends are compile-checked but not live-validated on this host. See [docs/VALIDATION.md](docs/VALIDATION.md) for the verification record.
 
 | Platform | Status |
 | --- | --- |
@@ -136,7 +136,7 @@ The [CI workflow](.github/workflows/ci.yml) runs type-checking, Biome lint, fron
 - Equalizer, crossfade, sample-accurate gapless playback and a real audio visualizer. Track transitions are prefetched and automatic, but are not claimed as bit-accurate gapless.
 - Pin controls and artist star ratings. The API supports both; the UI exposes no pin controls and deliberately omits artist ratings.
 - Concert-specific metadata authoring; concert playlists with existing tracks are displayed and played read-only.
-- Live profile/avatar editing from the app against Melodee 1.17. The editor and API commands exist for the 1.15+ profile API, but Melodee 1.17 restricts `/profile/settings` to interactive browser sessions and requires recent interactive authentication for profile-settings and avatar mutations. A device-grant session shows a read-only notice and the "Manage account on Melodee" link until the server permits device credentials for those routes.
+- Live profile/avatar editing from the app against Melodee. The editor and API commands exist for the profile API, but Melodee restricts `/profile/settings` to interactive browser sessions and requires recent interactive authentication for profile-settings and avatar mutations. A device-grant session shows a read-only notice and the "Manage account on Melodee" link until the server permits device credentials for those routes. WebP avatar support follows the API 1.20 contract; it does not lift that server restriction.
 - Offline downloads beyond the transparent playback cache.
 - Native notification click/action handling and updating an already-shown notification when artwork arrives late; Linux sandboxed `image-data` fallback for future Flatpak/Snap builds; live macOS and Windows notification and media-control validation; dynamic MPRIS `CanGoNext`/`CanGoPrevious` and `LoopStatus` reporting (hardware keys and metadata are handled through `souvlaki`).
 - Signed installers, and packaged builds validated on Windows and macOS. The repository contains the target configuration and platform icons, but this release was only exercised on Linux. See the verification record for what was and was not exercised.
@@ -268,11 +268,12 @@ src-tauri/src/               Rust core
   api.rs                     server auth, principal, gateway, TLS, device flow
   art.rs                     artwork/avatar pipeline and caching
   player.rs                  queue scheduler, audio worker, cache, reports
+  presence.rs                native now-playing presence state machine
   notifications.rs           track notifications, settings, artwork payloads and OS backends
   media_session.rs           MPRIS / macOS Now Playing / Windows SMTC bridge and artwork updates
   store.rs                   DecentDB settings, queue, outbox and the one-time SQLite import
   models.rs                  shared wire types
-contracts/                   pinned OpenAPI 1.17.0 artifact
+contracts/                   pinned OpenAPI 1.20.2 artifact
 docs/
   DEVELOPMENT.md             local stack, test account, build environment, WebDriver loop, API notes
   VALIDATION.md              verification record and unverified areas
@@ -329,7 +330,7 @@ Rust tests cover server-origin/TLS and API-path validation, API version gates, t
 - [Verification record](docs/VALIDATION.md): automated checks, end-to-end checks, production smoke and unverified areas.
 - [Changelog](CHANGELOG.md): release history in Keep a Changelog format with Calendar Versioning (`YYYY.MM.MICRO`).
 - [Agent instructions](AGENTS.md): release versioning and changelog conventions.
-- [Pinned Melodee OpenAPI contract](contracts/melodee-openapi-1.17.0.json): the API shape MeloJam targets.
+- [Pinned Melodee OpenAPI contract](contracts/melodee-openapi-1.20.2.json): the API shape MeloJam targets.
 - [Brand vector](assets/logo/melojam-logo.svg): the play-wave mark used by the app and tray icon.
 
 ## Contributing and support

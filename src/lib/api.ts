@@ -306,23 +306,27 @@ async function loadAllDynamicEvaluation(
 }
 
 export const playlistApi = {
-  list: (cursor?: string | null, limit = 100) =>
+  list: (cursor?: string | null, limit = 100, includeDynamicCounts = false) =>
     api.get<{ items: Playlist[]; nextCursor?: string | null }>(
-      `/api/v1/playlists${query({ cursor, limit })}`,
+      `/api/v1/playlists${query({
+        cursor,
+        limit,
+        includeDynamicCounts: includeDynamicCounts || undefined,
+      })}`,
     ),
-  async all(): Promise<Playlist[]> {
+  async all(includeDynamicCounts = false): Promise<Playlist[]> {
     const playlists: Playlist[] = [];
     let cursor: string | null | undefined;
     for (let page = 0; page < 20; page += 1) {
-      const result = await this.list(cursor, 100);
+      const result = await this.list(cursor, 100, includeDynamicCounts);
       playlists.push(...result.items);
       if (!result.nextCursor) break;
       cursor = result.nextCursor;
     }
     return playlists;
   },
-  async allOwned(): Promise<Playlist[]> {
-    return (await this.all()).filter((playlist) => playlist.owned);
+  async allOwned(includeDynamicCounts = false): Promise<Playlist[]> {
+    return (await this.all(includeDynamicCounts)).filter((playlist) => playlist.owned);
   },
   detail: (id: string, params: { limit?: number; cursor?: string | null } = {}) =>
     api.get<PlaylistDetail>(`/api/v1/playlists/${segment(id)}${query(params)}`),

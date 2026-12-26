@@ -3,7 +3,7 @@ use std::fmt::Write as _;
 use std::fs::{self, File};
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rodio::{Decoder, DeviceSinkBuilder, MixerDeviceSink, Player};
@@ -15,18 +15,20 @@ use tokio::sync::mpsc::error::TryRecvError;
 use tokio::sync::{mpsc, Mutex};
 use uuid::Uuid;
 
-use crate::api::{resolve_media_url, ActiveSession, SessionStore};
+use crate::api::{native_playback_presence, resolve_media_url, ActiveSession, SessionStore};
 use crate::media_session::MediaSession;
 use crate::models::{
     EnqueueRequest, PlayTracksRequest, PlayerQueue, PlayerSnapshot, QueueEntry, QueuePersisted,
     QueueTrack, RepeatMode,
 };
 use crate::notifications::NotificationService;
+use crate::presence::{PresenceChange, PresenceMonitor, PresenceObservation, PresenceScope};
 use crate::store::Store;
 
 const AUDIO_CACHE_LIMIT_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 const HISTORY_LIMIT: usize = 200;
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(300);
+const PRESENCE_POLL_INTERVAL: Duration = Duration::from_millis(500);
 const PLAYER_STATE_EVENT: &str = "player:state";
 const AUTOPLAY_KEY: &str = "player.autoplay";
 const AUTOPLAY_BATCH_SIZE: u32 = 20;
@@ -513,6 +515,78 @@ impl PlayerInner {
     }
 }
 
+fn spawn_presence_monitor(inner: Weak<PlayerInner>) {
+    tauri::async_runtime::spawn(async move {
+        let mut monitor = PresenceMonitor::default();
+        let mut interval = tokio::time::interval(PRESENCE_POLL_INTERVAL);
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            interval.tick().await;
+            let Some(inner) = inner.upgrade() else {
+                break;
+            };
+            let session = inner.session.active();
+            let scope = session
+                .as_ref()
+                .map(|session| PresenceScope::new(&session.base_url, &session.account.id));
+            let enabled = session
+                .as_ref()
+                .is_some_and(|session| native_playback_presence(session.capabilities.as_ref()));
+            let (generation, track_id, audio_loaded, is_playing, position_ms) = {
+                let state = inner.state.lock().await;
+                let track_id = state.current.as_deref().and_then(|current| {
+                    state
+                        .queue
+                        .iter()
+                        .find(|entry| entry.occurrence_id == current)
+                        .map(|entry| entry.track.id.clone())
+                });
+                (
+                    state.generation,
+                    track_id,
+                    state.audio_loaded,
+                    state.is_playing,
+                    state.position_ms,
+                )
+            };
+            let action = monitor.observe(&PresenceObservation {
+                now: Instant::now(),
+                scope: scope.as_ref(),
+                enabled,
+                generation,
+                track_id: track_id.as_deref(),
+                audio_loaded,
+                is_playing,
+                position_ms,
+            });
+            let Some(action) = action else {
+                continue;
+            };
+            let Some(session) = inner.session.active() else {
+                continue;
+            };
+            let current_scope = PresenceScope::new(&session.base_url, &session.account.id);
+            let current_enabled = native_playback_presence(session.capabilities.as_ref());
+            if current_scope != action.scope || !current_enabled {
+                continue;
+            }
+            match action.change {
+                PresenceChange::Update(update) => {
+                    let _ = session.set_playback_presence(&update).await;
+                }
+                PresenceChange::Clear {
+                    track_id,
+                    playback_id,
+                } => {
+                    let _ = session
+                        .clear_playback_presence(&track_id, &playback_id)
+                        .await;
+                }
+            }
+        }
+    });
+}
+
 #[derive(Clone)]
 pub struct PlayerService {
     inner: Arc<PlayerInner>,
@@ -584,6 +658,7 @@ impl PlayerService {
         // Apply the restored volume before anything can enqueue Play. The audio
         // worker starts with its own default, and the command channel is FIFO.
         let _ = inner.commands.send(AudioCommand::SetVolume(volume));
+        spawn_presence_monitor(Arc::downgrade(&inner));
 
         let listener_inner = inner.clone();
         tauri::async_runtime::spawn(async move {
@@ -1615,11 +1690,15 @@ async fn download_audio_file(
     path: &Path,
 ) -> Result<(), String> {
     let url = resolve_media_url(&session.base_url, &asset.stream_url)?;
-    let response = session
+    let mut request = session
         .http
         .get(url)
         .bearer_auth(&session.token)
-        .timeout(Duration::from_secs(600))
+        .timeout(Duration::from_secs(600));
+    if native_playback_presence(session.capabilities.as_ref()) {
+        request = request.header("X-Melodee-Presence", "explicit");
+    }
+    let response = request
         .send()
         .await
         .map_err(|error| format!("Could not stream this track: {error}"))?;

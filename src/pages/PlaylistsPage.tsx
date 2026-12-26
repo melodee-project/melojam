@@ -9,10 +9,10 @@ import { errorMessage, playlistApi } from "../lib/api";
 import { formatPlaylistCount } from "../lib/dynamicPlaylists";
 import { formatDate } from "../lib/format";
 import { notify } from "../lib/toast";
-import type { DynamicPlaylistDefinition, Playlist } from "../lib/types";
+import type { DynamicPlaylistDefinition, Playlist, SessionInfo } from "../lib/types";
 import { type PlaylistCountQuery, useDynamicPlaylistCounts } from "../lib/useDynamicPlaylistCounts";
 
-export function PlaylistsPage() {
+export function PlaylistsPage({ session }: { session: SessionInfo }) {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -24,9 +24,10 @@ export function PlaylistsPage() {
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
+  const includeDynamicCounts = session.capabilities?.playlistListCounts === true;
   const playlists = useQuery({
-    queryKey: ["playlists", "all"],
-    queryFn: () => playlistApi.all(),
+    queryKey: ["playlists", "all", { includeDynamicCounts }],
+    queryFn: () => playlistApi.all(includeDynamicCounts),
   });
   const inactiveDefinitions = useQuery({
     queryKey: ["playlist-definitions", "mine", "inactive"],
@@ -338,7 +339,9 @@ function PlaylistCard({
       : `${playlist.entryCount} ${playlist.entryCount === 1 ? "song" : "songs"}`;
   const countTitle =
     playlist.kind === "dynamic" && count?.data?.hasMoreMatches
-      ? `This smart playlist contains ${count.data.maxTracks ?? count.data.count} items, and more tracks match its query beyond the configured cap.`
+      ? count.data.maxTracks
+        ? `This smart playlist contains ${count.data.maxTracks} items, and more tracks match its query beyond the configured cap.`
+        : "More tracks match this smart playlist than its result policy displays."
       : undefined;
   return (
     <Link to={`/playlists/${playlist.id}`} className="playlist-card">

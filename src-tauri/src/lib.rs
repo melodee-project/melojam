@@ -5,6 +5,7 @@ mod media_session;
 mod models;
 mod notifications;
 mod player;
+mod presence;
 mod store;
 
 use std::sync::{Arc, Mutex};
@@ -339,6 +340,9 @@ async fn profile_upload_avatar(
 ) -> Result<ApiResponse, String> {
     let max_bytes = state.session.avatar_max_bytes();
     let (bytes, media_type) = decode_avatar_upload(&bytes_base64, &media_type, max_bytes)?;
+    if media_type == "image/webp" && !state.session.supports_webp_avatars() {
+        return Err("WebP avatars require Melodee API 1.20 or newer.".to_owned());
+    }
     let response = state.session.upload_avatar(bytes, &media_type).await?;
     if response.status < 400 {
         state.art.clear_avatar_cache().await?;
