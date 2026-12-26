@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const { invokeMock } = vi.hoisted(() => ({ invokeMock: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: invokeMock }));
 
-import { catalogApi } from "./api";
+import { catalogApi, playlistApi } from "./api";
 
 function requestedPath(index: number): URL {
   const [, args] = invokeMock.mock.calls[index] as [string, { path: string }];
@@ -34,6 +34,14 @@ describe("catalog list sorting", () => {
     expect(path.searchParams.get("limit")).toBe("60");
     expect(path.searchParams.get("sort")).toBe("updated");
     expect(path.searchParams.get("direction")).toBe("desc");
+  });
+
+  it("asks for dynamic playlist counts only when the caller opts in", async () => {
+    await playlistApi.all();
+    await playlistApi.all(true);
+
+    expect(requestedPath(0).searchParams.has("includeDynamicCounts")).toBe(false);
+    expect(requestedPath(1).searchParams.get("includeDynamicCounts")).toBe("true");
   });
 
   it("keeps historical cursor pagination when no sort is requested", async () => {

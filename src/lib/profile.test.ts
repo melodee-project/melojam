@@ -6,6 +6,7 @@ import {
   normalizeWebsiteUrl,
   profileDraft,
   resolveAvatarMaxBytes,
+  supportsWebpAvatars,
   validateAvatarSize,
   validateProfileDraft,
 } from "./profile";
@@ -27,6 +28,13 @@ const settings: ProfileSettings = {
 };
 
 describe("profile editing helpers", () => {
+  it("offers WebP avatars only from API 1.20", () => {
+    expect(supportsWebpAvatars("1.19.9")).toBe(false);
+    expect(supportsWebpAvatars("1.20.0")).toBe(true);
+    expect(supportsWebpAvatars("1.20.2")).toBe(true);
+    expect(supportsWebpAvatars(undefined)).toBe(false);
+  });
+
   it("creates a draft from nullable settings", () => {
     expect(profileDraft(settings)).toEqual({
       displayName: "Listener",

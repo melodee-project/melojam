@@ -170,7 +170,7 @@ function MainApp({ session, onSignOut }: { session: SessionInfo; onSignOut: () =
             <Route path="/library/:tab" element={<LibraryPage />} />
             <Route path="/artists/:artistId" element={<ArtistPage />} />
             <Route path="/releases/:releaseId" element={<ReleasePage />} />
-            <Route path="/playlists" element={<PlaylistsPage />} />
+            <Route path="/playlists" element={<PlaylistsPage session={session} />} />
             <Route path="/playlists/:playlistId" element={<PlaylistPage />} />
             <Route path="/favorites" element={<FavoritesPage />} />
             <Route path="/history" element={<HistoryPage />} />

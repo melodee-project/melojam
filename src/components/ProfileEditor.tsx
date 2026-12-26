@@ -12,6 +12,7 @@ import {
   type ProfileDraft,
   profileDraft,
   resolveAvatarMaxBytes,
+  supportsWebpAvatars,
   validateAvatarSize,
   validateProfileDraft,
 } from "../lib/profile";
@@ -48,6 +49,11 @@ function serverProfileUrl(serverUrl: string, path: string): string {
 
 export function ProfileEditor({ session }: Props) {
   const queryClient = useQueryClient();
+  const webpAvatars = supportsWebpAvatars(session.capabilities?.apiVersion);
+  const avatarFormats = webpAvatars ? "JPEG, PNG or WebP" : "JPEG or PNG";
+  const avatarMediaTypes = webpAvatars
+    ? ["image/jpeg", "image/png", "image/webp"]
+    : ["image/jpeg", "image/png"];
   const [draft, setDraft] = useState<ProfileDraft | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -137,8 +143,8 @@ export function ProfileEditor({ session }: Props) {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
-    if (file.type !== "image/jpeg" && file.type !== "image/png") {
-      const message = "Avatars must be JPEG or PNG images.";
+    if (!avatarMediaTypes.includes(file.type)) {
+      const message = `Avatars must be ${avatarFormats} images.`;
       setFormError(message);
       notify("Could not upload avatar", message, "error");
       return;
@@ -431,8 +437,8 @@ export function ProfileEditor({ session }: Props) {
             <strong>Profile picture</strong>
             <span>
               {avatarRevision
-                ? `JPEG or PNG, up to ${avatarLimit}. Replacing it refreshes your avatar everywhere.`
-                : `Add a JPEG or PNG up to ${avatarLimit}. Without one, your initials are shown.`}
+                ? `${avatarFormats}, up to ${avatarLimit}. Replacing it refreshes your avatar everywhere.`
+                : `Add a ${avatarFormats} up to ${avatarLimit}. Without one, your initials are shown.`}
             </span>
           </div>
           <div className="profile-avatar-actions">
@@ -441,7 +447,7 @@ export function ProfileEditor({ session }: Props) {
               {avatarBusy ? "Uploading…" : "Upload avatar"}
               <input
                 type="file"
-                accept="image/jpeg,image/png"
+                accept={avatarMediaTypes.join(",")}
                 onChange={(event) => void uploadAvatar(event)}
                 disabled={avatarBusy}
                 hidden

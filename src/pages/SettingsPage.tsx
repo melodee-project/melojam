@@ -344,7 +344,9 @@ export function SettingsPage({ session, onSignOut }: Props) {
           <dl className="about-list">
             <div>
               <dt>App</dt>
-              <dd>MeloJam {appVersion}</dd>
+              <dd>
+                MeloJam {appVersion} · built <time dateTime={__BUILD_DATE__}>{__BUILD_DATE__}</time>
+              </dd>
             </div>
             <div>
               <dt>Local database</dt>

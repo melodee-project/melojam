@@ -14,6 +14,7 @@ use crate::models::{
     DevicePrompt, DeviceTokenResponse, QueueTrack, ServerCapabilities, ServerConfig, ServerProbe,
     SessionInfo,
 };
+use crate::presence::PresenceUpdate;
 use crate::store::Store;
 
 pub const REQUIRED_SCOPES: [&str; 5] = [
@@ -32,7 +33,7 @@ const USER_AGENT: &str = concat!("MeloJam/", env!("CARGO_PKG_VERSION"));
 /// default artwork source limit is 50 MiB; the server advertises its effective
 /// value in `maxArtworkBytes`.
 const DEFAULT_MAX_AVATAR_BYTES: usize = 50 * 1024 * 1024;
-const ALLOWED_AVATAR_MEDIA_TYPES: [&str; 2] = ["image/jpeg", "image/png"];
+const ALLOWED_AVATAR_MEDIA_TYPES: [&str; 3] = ["image/jpeg", "image/png", "image/webp"];
 
 #[derive(Debug, Error)]
 pub enum ApiError {
@@ -90,6 +91,55 @@ impl ActiveSession {
 
     fn api_url(&self, path: &str) -> String {
         format!("{}{}", self.base_url, path)
+    }
+
+    pub async fn set_playback_presence(&self, update: &PresenceUpdate) -> Result<(), ApiError> {
+        let response = self
+            .http
+            .put(self.api_url("/api/v1/playback/presence"))
+            .bearer_auth(&self.token)
+            .json(update)
+            .timeout(Duration::from_secs(10))
+            .send()
+            .await
+            .map_err(ApiError::Transport)?;
+        if response.status().is_success() {
+            Ok(())
+        } else {
+            Err(ApiError::Rejected {
+                status: response.status().as_u16(),
+                message: "playback presence was refused".to_owned(),
+            })
+        }
+    }
+
+    pub async fn clear_playback_presence(
+        &self,
+        track_id: &str,
+        playback_id: &str,
+    ) -> Result<(), ApiError> {
+        let mut endpoint = Url::parse(&self.api_url("/api/v1/playback/presence"))
+            .map_err(|_| ApiError::Other("The playback presence URL is invalid.".to_owned()))?;
+        endpoint
+            .query_pairs_mut()
+            .append_pair("trackId", track_id)
+            .append_pair("playbackId", playback_id);
+        let response = self
+            .http
+            .delete(endpoint)
+            .bearer_auth(&self.token)
+            .timeout(Duration::from_secs(10))
+            .send()
+            .await
+            .map_err(ApiError::Transport)?;
+        if response.status().is_success() {
+            Ok(())
+        } else {
+            Err(ApiError::Rejected {
+                status: response.status().as_u16(),
+                message: "playback presence was refused".to_owned(),
+            })
+        }
     }
 }
 
@@ -344,6 +394,12 @@ impl SessionStore {
         self.active()
             .map(|session| session.max_avatar_bytes())
             .unwrap_or(DEFAULT_MAX_AVATAR_BYTES)
+    }
+
+    pub fn supports_webp_avatars(&self) -> bool {
+        self.active()
+            .and_then(|session| session.capabilities)
+            .is_some_and(|capabilities| capabilities_support_webp_avatars(Some(&capabilities)))
     }
 
     pub async fn restore(&self) -> Result<Option<SessionInfo>, String> {
@@ -1029,14 +1085,32 @@ pub async fn probe_server(config: ServerConfig) -> Result<ServerProbe, String> {
     })
 }
 
-fn api_version_supported(version: &str) -> bool {
+fn api_version_parts(version: &str) -> (u32, u32) {
     let mut parts = version
         .split(|character: char| !character.is_ascii_digit())
         .filter(|part| !part.is_empty())
         .filter_map(|part| part.parse::<u32>().ok());
-    let major = parts.next().unwrap_or(0);
-    let minor = parts.next().unwrap_or(0);
+    (parts.next().unwrap_or(0), parts.next().unwrap_or(0))
+}
+
+fn api_version_supported(version: &str) -> bool {
+    let (major, minor) = api_version_parts(version);
     major == 1 && minor >= 17
+}
+
+pub fn native_playback_presence(capabilities: Option<&ServerCapabilities>) -> bool {
+    capabilities
+        .and_then(|capabilities| capabilities.native_playback_presence)
+        .unwrap_or(false)
+}
+
+fn capabilities_support_webp_avatars(capabilities: Option<&ServerCapabilities>) -> bool {
+    capabilities
+        .and_then(|capabilities| capabilities.api_version.as_deref())
+        .is_some_and(|version| {
+            let (major, minor) = api_version_parts(version);
+            major == 1 && minor >= 20
+        })
 }
 
 fn format_byte_limit(bytes: usize) -> String {
@@ -1075,7 +1149,7 @@ pub fn decode_avatar_upload(
 fn normalize_avatar_media_type(media_type: &str) -> Result<String, String> {
     let normalized = media_type.trim().to_ascii_lowercase();
     if !ALLOWED_AVATAR_MEDIA_TYPES.contains(&normalized.as_str()) {
-        return Err("Avatars must be JPEG or PNG images.".to_owned());
+        return Err("Avatars must be JPEG, PNG or WebP images.".to_owned());
     }
     Ok(normalized)
 }
@@ -1137,9 +1211,9 @@ async fn profile_avatar_response(response: reqwest::Response) -> Result<ApiRespo
 #[cfg(test)]
 mod tests {
     use super::{
-        api_version_supported, decode_avatar_upload, fetch_account, max_avatar_bytes_for,
-        normalized_base, read_body_limited, resolve_media_url, validate_api_path, ApiError,
-        SessionStore,
+        api_version_supported, capabilities_support_webp_avatars, decode_avatar_upload,
+        fetch_account, max_avatar_bytes_for, native_playback_presence, normalized_base,
+        read_body_limited, resolve_media_url, validate_api_path, ApiError, SessionStore,
     };
     use crate::models::ServerCapabilities;
     use crate::store::Store;
@@ -1274,6 +1348,7 @@ mod tests {
             "/api/v1/search?q=...Baby+One+More+Time&limit=20",
             "/api/v1/stats/listening?fromMillis=1&toMillis=2&timezone=America%2FChicago&limit=10",
             "/api/v1/plays",
+            "/api/v1/playback/presence",
             "/api/v1/playlists/abc/entries",
             "/api/v1/playlists/definitions?view=mine&state=inactive",
             "/api/v1/playlists/abc/metadata",
@@ -1288,6 +1363,8 @@ mod tests {
             );
         }
         assert!(validate_api_path("POST", "/api/v1/plays").is_ok());
+        assert!(validate_api_path("PUT", "/api/v1/playback/presence").is_ok());
+        assert!(validate_api_path("DELETE", "/api/v1/playback/presence").is_ok());
         assert!(validate_api_path("PATCH", "/api/v1/playlists/abc").is_ok());
         assert!(validate_api_path("DELETE", "/api/v1/playlists/abc").is_ok());
     }
@@ -1334,6 +1411,7 @@ mod tests {
         assert!(api_version_supported("1.17.0"));
         assert!(api_version_supported("1.17.2"));
         assert!(api_version_supported("1.18.0"));
+        assert!(api_version_supported("1.20.2"));
         assert!(!api_version_supported("1.16.9"));
         assert!(!api_version_supported("2.0.0"));
         assert!(!api_version_supported("0.9.0"));
@@ -1361,6 +1439,23 @@ mod tests {
         .unwrap();
         assert_eq!(parsed.max_artwork_bytes, Some(1048576));
         assert_eq!(parsed.api_version.as_deref(), Some("1.17.0"));
+        assert_eq!(parsed.native_playback_presence, None);
+        assert_eq!(parsed.playlist_list_counts, None);
+        assert!(!capabilities_support_webp_avatars(Some(&parsed)));
+
+        let latest: ServerCapabilities = serde_json::from_value(serde_json::json!({
+            "apiVersion": "1.20.2",
+            "serverVersion": "1.20.2",
+            "nativePlaybackPresence": true,
+            "playlistListCounts": true
+        }))
+        .unwrap();
+        assert_eq!(latest.native_playback_presence, Some(true));
+        assert_eq!(latest.playlist_list_counts, Some(true));
+        assert!(native_playback_presence(Some(&latest)));
+        assert!(!native_playback_presence(Some(&parsed)));
+        assert!(!native_playback_presence(None));
+        assert!(capabilities_support_webp_avatars(Some(&latest)));
     }
 
     #[test]
@@ -1372,6 +1467,9 @@ mod tests {
         let (bytes, media_type) = decode_avatar_upload("aGVsbG8=", "IMAGE/PNG", ten_mib).unwrap();
         assert_eq!(bytes, b"hello");
         assert_eq!(media_type, "image/png");
+        let (_, media_type) = decode_avatar_upload("aGVsbG8=", "image/webp", ten_mib)
+            .expect("WebP is a known image type");
+        assert_eq!(media_type, "image/webp");
         let oversized = "a".repeat(14 * 1024 * 1024);
         assert!(decode_avatar_upload(&oversized, "image/jpeg", ten_mib).is_err());
         assert!(decode_avatar_upload(&oversized, "image/jpeg", 50 * 1024 * 1024).is_ok());

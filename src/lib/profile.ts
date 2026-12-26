@@ -33,6 +33,16 @@ export function validateAvatarSize(size: number, maxBytes?: number | null): stri
   return null;
 }
 
+/** Melodee 1.20 is the first contract that accepts WebP account avatars. */
+export function supportsWebpAvatars(apiVersion?: string | null): boolean {
+  const [major = 0, minor = 0] = (apiVersion ?? "")
+    .split(/[^0-9]+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map(Number);
+  return major === 1 && minor >= 20;
+}
+
 export type ProfileDraft = {
   displayName: string;
   tagline: string;

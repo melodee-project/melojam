@@ -134,6 +134,36 @@ describe("ProfileEditor", () => {
     expect(container.textContent).toContain("up to 2 MiB");
   });
 
+  it("offers WebP avatars only when the server contract supports them", async () => {
+    settingsMock.mockResolvedValue(settings);
+    await render({
+      ...session,
+      capabilities: {
+        apiVersion: "1.19.0",
+        serverVersion: "1.19.0",
+      },
+    });
+    expect(container.querySelector('input[type="file"]')?.getAttribute("accept")).toBe(
+      "image/jpeg,image/png",
+    );
+
+    await act(async () => {
+      root.unmount();
+    });
+    root = createRoot(container);
+    await render({
+      ...session,
+      capabilities: {
+        apiVersion: "1.20.2",
+        serverVersion: "1.20.2",
+      },
+    });
+    expect(container.querySelector('input[type="file"]')?.getAttribute("accept")).toBe(
+      "image/jpeg,image/png,image/webp",
+    );
+    expect(container.textContent).toContain("JPEG, PNG or WebP");
+  });
+
   it("explains the server restriction when device credentials are refused", async () => {
     settingsMock.mockRejectedValue(new ApiError("forbidden", 403, "forbidden"));
     await render();
