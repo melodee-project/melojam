@@ -1,6 +1,6 @@
 [package]
 name = "melojam"
-version = "2026.12.3"
+version = "2026.12.4"
 description = "A native, art-first desktop player for Melodee"
 authors = ["MeloJam contributors"]
 license = "MIT"

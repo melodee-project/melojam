@@ -10,6 +10,8 @@ versions were not tagged or published.
 
 ## [Unreleased]
 
+## [2026.12.4] - 2026-12-26
+
 ### Added
 - Settings → About now shows the date the running app bundle was built alongside its version, so a stale build can be identified.
 - Added native Melodee now-playing presence on servers advertising `nativePlaybackPresence` (API 1.18+). Presence follows actual playback—including cached tracks—with a five-second heartbeat, pause/resume and seek updates, and clearing when playback stops or is replaced. Downloading or prefetching a track no longer creates presence, and streaming requests opt out of server-side presence inference. Presence remains separate from play history. Servers without the capability keep the previous stream-inferred behaviour.
@@ -87,7 +89,8 @@ versions were not tagged or published.
 - Search's all-results and typed-result queries use distinct cache keys, fixing the initial mixed-search render crash.
 - Artwork resizing preserves aspect ratio, and the embedded tray icon asset is validated by the Rust test suite.
 
-[Unreleased]: https://github.com/melodee-project/melojam/compare/v2026.12.3...HEAD
+[Unreleased]: https://github.com/melodee-project/melojam/compare/v2026.12.4...HEAD
+[2026.12.4]: https://github.com/melodee-project/melojam/releases/tag/v2026.12.4
 [2026.12.3]: https://github.com/melodee-project/melojam/releases/tag/v2026.12.3
 [2026.12.2]: https://github.com/melodee-project/melojam/releases/tag/v2026.12.2
 [2026.12.1]: https://github.com/melodee-project/melojam/releases/tag/v2026.12.1

@@ -33,7 +33,7 @@
 
 MeloJam is a from-scratch Tauri 2 client for the Melodee Native API. It brings the catalog, artwork, playlists, favorites and listening history into a focused desktop app with native playback, a persistent queue, six theme families in light and dark, and a listener profile and avatar editor (subject to Melodee's interactive-session restriction).
 
-The current package version is **2026.12.3**; changes are recorded in [CHANGELOG.md](CHANGELOG.md), including Melodee API alignment, session capability discovery, the profile/avatar editor, notifications, media-key controls, opt-in autoplay, tray and mini-player controls, and a move from SQLite to DecentDB with a one-time import. The checkout targets the pinned Melodee Native API **1.20.2** contract while retaining **1.17+** compatibility in the 1.x line. These are verified by automated checks, with live verification status tracked in [docs/VALIDATION.md](docs/VALIDATION.md). It is a working, Linux-tested implementation of the player, not a finished clone of every music-player feature. The [Status and limitations](#status-and-limitations) section spells out what is in place and what is not.
+The current package version is **2026.12.4**; changes are recorded in [CHANGELOG.md](CHANGELOG.md), including Melodee API 1.20.2 alignment, native playback presence, playlist list counts, WebP avatars, session capability discovery, the profile/avatar editor, notifications, media-key controls, opt-in autoplay, tray and mini-player controls, a build date in Settings, and a move from SQLite to DecentDB with a one-time import. The checkout targets the pinned Melodee Native API **1.20.2** contract while retaining **1.17+** compatibility in the 1.x line. These are verified by automated checks, with live verification status tracked in [docs/VALIDATION.md](docs/VALIDATION.md). It is a working, Linux-tested implementation of the player, not a finished clone of every music-player feature. The [Status and limitations](#status-and-limitations) section spells out what is in place and what is not.
 
 ## Features
 
@@ -206,7 +206,7 @@ MeloJam stores state under the Tauri application-data directory (on Linux normal
 
 ## Screenshots
 
-These images were captured from a running MeloJam Tauri window on Linux during the 0.2.0 development pass, connected to the local Melodee development stack with a disposable test account. Later Settings, notification, profile-editor, autoplay and DecentDB changes are not shown.
+These images were captured from a running MeloJam Tauri window on Linux during the 0.2.0 development pass, connected to the local Melodee development stack with a disposable test account. Later Settings, notification, profile-editor, autoplay, DecentDB and Melodee API 1.20.2 changes are not shown.
 
 <p align="center">
   <img src="docs/assets/readme/tour.gif" alt="Animated tour of MeloJam: Home, Now Playing, a 500-song playlist and a smart playlist" width="1000">
